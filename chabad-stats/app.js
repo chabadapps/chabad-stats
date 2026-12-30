@@ -510,6 +510,7 @@
 		{ v: 'bots', n: 'Bots', i: 'bot' },
 		{ g: 'Project Config', i: 'gear', items: [['labels', 'Labels & Hidden Visitors'], ['settings', 'Alerts, Reports & API'], ['help', 'Help']] }
 	];
+	if (C.alone) MENU = MENU.filter(function (m) { return m.v !== 'bots'; }); // bots are counted by WordPress only
 	function frame() {
 		if ($('.cbv-main', APP)) return;
 		var opts = '<option value="all">All sites</option>' + C.sites.map(function (s) { return '<option value="' + s.k + '">' + esc(s.name) + '</option>'; }).join('');
@@ -523,7 +524,7 @@
 			'<button class="cbv-nav cbv-install" data-install hidden>' + ic('dl') + '<span>Install app</span></button><p class="cbv-note">Recorded on our own server. Times are your website’s time zone.</p></nav>' +
 			'<header class="cbv-top"><button class="cbv-menu" aria-label="Menu">' + ic('menu') + '</button>' +
 			'<select class="cbv-sitepick" aria-label="Site">' + opts + '</select><div class="cbv-sp"></div><div class="cbv-toplinks"><a class="hide-p" href="#/projects">Projects</a>' +
-			(C.admin ? '<a class="hide-p" href="' + esc(C.admin) + '">Dashboard</a>' : '') + (C.signout ? '<a class="so-top" href="' + esc(C.signout) + '">Sign out</a>' : '') + '</div></header>' +
+			(C.admin ? '<a class="hide-p" href="' + esc(C.admin) + '">' + (C.alone ? 'Setup' : 'Dashboard') + '</a>' : '') + (C.signout ? '<a class="so-top" href="' + esc(C.signout) + '">Sign out</a>' : '') + '</div></header>' +
 			'<div class="cbv-scrim"></div><main class="cbv-main"></main>';
 		var ib = $('[data-install]', APP);
 		if (window.cbvInstall) ib.hidden = false;
@@ -1154,7 +1155,7 @@
 	});
 
 	/* ---------- Goals ---------- */
-	VIEWS.goals = rangeView('Goals & Conversions', 'A session “converts” when it reaches a goal: a page whose address contains a text, or an event (donation, form, download, outbound). Edit goals under Alerts, Reports & API. Donations are recorded by our server when GiveWP completes a gift.', function (vs) {
+	VIEWS.goals = rangeView('Goals & Conversions', 'A session “converts” when it reaches a goal: a page whose address contains a text, or an event (donation, form, download, outbound). Edit goals under Alerts, Reports & API. ' + (C.alone ? 'Donations show when your thank-you page reports them (see the setup guide).' : 'Donations are recorded by our server when GiveWP completes a gift.'), function (vs) {
 		var rows = GOALS.map(function (g) { var hit = vs.filter(function (v) { return v._conv.indexOf(g.id) >= 0; }); return [g, hit]; });
 		var html = fullTable(['Goal', 'Matches', 'Conversions', 'Rate'], rows.map(function (r) { return [r[1].length ? glink('goal', r[0].id, esc(r[0].n)) : esc(r[0].n), esc((r[0].t === 'event' ? 'event = ' : 'page contains ') + r[0].m), nf(r[1].length), pct(r[1].length, vs.length)]; }), { num: true });
 		rows.forEach(function (r) {
@@ -1878,7 +1879,7 @@
 			var sum = function (i) { return (g.q || []).reduce(function (a, x) { return a + x[i]; }, 0); };
 			after(function (main) { onExport(main, function () { csv('keywords-' + st.site + '-' + rangeDays().join('-'), [['Google search', 'Clicks', 'Shown', 'Average place']].concat(g.q || []).concat([[], ['Passed by other engines', 'Sessions']]).concat(kw)); }); });
 			var pfmt = function (u) { return link(u, u.replace(/^https?:\/\/(www\.)?/, ''), 'url'); };
-			return head('Keywords', esc(rangeLabel()), rangeSel() + exportBtn(), 'The first two lists come from <b>Google Search Console</b>: the real words people typed into Google, how often we were shown, how many clicked, and our average place in the results. Google’s numbers arrive about two days late and leave out very rare searches. The last list is the few words that Bing, DuckDuckGo, Yahoo or tagged ads still pass along with a visit.') +
+			return head('Keywords', esc(rangeLabel()), rangeSel() + exportBtn(), C.alone ? 'The few words that Bing, DuckDuckGo, Yahoo or tagged ads pass along with a visit.' : 'The first two lists come from <b>Google Search Console</b>: the real words people typed into Google, how often we were shown, how many clicked, and our average place in the results. Google’s numbers arrive about two days late and leave out very rare searches. The last list is the few words that Bing, DuckDuckGo, Yahoo or tagged ads still pass along with a visit.') +
 				'<div class="cbv-body-in">' + (g.ok ? tiles([['Clicks from Google', nf(sum(1))], ['Times shown', nf(sum(2))], ['Different searches', nf(g.q.length)], ['Clicked of shown', pct(sum(1), sum(2))]]) +
 					'<div class="cbv-grid2">' + card('What people searched on Google', gscTable(g.q, 'Search', null, 100)) + card('Pages they found', gscTable(g.p, 'Page', pfmt, 100)) + '</div>'
 					: '<div class="cbv-panel pad mut">' + esc(g.why || 'Search Console is not available.') + '</div>') +
@@ -1898,18 +1899,18 @@
 			['Filters', '“Add Filter” narrows any list or report. Each filter can include (=) or exclude (≠). Filters stay in the page address, so you can bookmark a filtered view.'],
 			['IP / ISP / phone model', 'The provider and city come from files on this server (<a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a>) or from Cloudflare if your site uses it. Nothing about a visitor is sent to anyone else.'],
 			['Live', 'On Visitor Activity (in the menu right under Summary) and the Recent Activity lists, “Live” refreshes every 30 seconds; new or updated sessions flash blue.'],
-			['Bots', 'Counted by WordPress on this website, because the recorder ignores bots. Pages answered by a cache are not counted.'],
+			C.alone ? null : ['Bots', 'Counted by WordPress on this website, because the recorder ignores bots. Pages answered by a cache are not counted.'],
 			['Realtime', 'The last 30 minutes: who is on the site now, page views per minute, the pages being read, and each page view as it happens. Refreshes every 15 seconds.'],
 			['Boards', 'A board is a page of panels you choose (totals, chart, top pages, sources, countries…), each for one site or all of them. Press Edit board to add, move or remove panels; New board starts another.'],
 			['Links', 'A short address (' + esc(C.host) + '/q/…) that counts each click and then sends the visitor on. Make one for each flyer, QR code, ad or email button to see which one people used.'],
 			['Pixels', 'An invisible image that counts a view where our tracker cannot run, such as an email. Paste its image tag into the email.'],
-			['Keywords', 'The real words people typed into Google, from Google Search Console, about two days behind. Needs Google’s Site Kit plugin, connected.'],
+			['Keywords', C.alone ? 'The words that Bing, DuckDuckGo, Yahoo or tagged ads pass along with a visit. Google doesn’t pass them; see search.google.com/search-console for those.' : 'The real words people typed into Google, from Google Search Console, about two days behind. Needs Google’s Site Kit plugin, connected.'],
 			['One journey across our sites', 'When a visitor goes from one of our sites to another (same device, within 30 minutes), All sites shows it as one session: every site is named in the tag (“Main site → Hebrew School”), the pages of all of them are in order, and the recording plays through from one site to the next. With one site picked, that site’s part is shown and the tag still names the whole journey.'],
 			['Notifications', 'Project Config → Alerts, Reports & API → Notifications on this device: a notification for every new visit, or only for labelled visitors you asked to be told about. Each phone or computer is switched on separately.'],
 			['Replays & heatmaps', 'Sessions are recorded; the round play button plays the recording right here, and Recent Activity → Session Replays lists them all. Recordings are kept ' + (C.keep || 30) + ' days. The share button at the top of a recording makes a link anyone can open without signing in; Magnify Visitor has a Share button for that visitor’s log. Shared links lists them all with how often each was opened. Heatmaps shows where people click and how far they scroll on a page.'],
 			['Click a row to see the people', 'In the reports, click a page, a source, a referring site, a country, a city, a campaign, a browser… and a screen opens with its numbers and every session in it, in the same blocks as Visitor Activity. The small arrow next to a page or link opens the page itself. Inside that screen, clicking a source or country narrows it (a filter chip appears on top; click the chip to remove it).'],
 			['Exports', 'Every list and report has “Export CSV” for what is on screen (with filters).']];
-		return head('Help', 'What each report means') + '<div class="cbv-body-in"><div class="cbv-panel pad">' + H.map(function (h) { return '<h3 class="cbv-h">' + esc(h[0]) + '</h3><p style="margin:0;color:var(--mut)">' + h[1] + '</p>'; }).join('') + '</div></div>';
+		return head('Help', 'What each report means') + '<div class="cbv-body-in"><div class="cbv-panel pad">' + H.filter(Boolean).map(function (h) { return '<h3 class="cbv-h">' + esc(h[0]) + '</h3><p style="margin:0;color:var(--mut)">' + h[1] + '</p>'; }).join('') + '</div></div>';
 	};
 
 	/* deep links: /?site=cb&view=summary|activity|paths|pageviews|pages|sources (used in the report emails) */

@@ -14,6 +14,7 @@ add_action( 'init', 'cbv_front', 1 );
 function cbv_front() {
 	$p = (string) parse_url( $_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH );
 	$own = cbv_on_app_host();
+	if ( cbv_alone() && ( wp_doing_cron() || ! preg_match( '#^/($|sw\.js$|manifest\.webmanifest$|offline$|[nqplr]/)#', $p ) ) ) return; // sign-in, settings, the API
 	if ( $own ? ( wp_doing_cron() || ! cbv_app_host_gate( $p ) ) : ( $p !== CBV_PATH && 0 !== strpos( $p, CBV_PATH . '/' ) ) ) return;
 	if ( ! defined( 'DONOTCACHEPAGE' ) ) define( 'DONOTCACHEPAGE', true );
 	$q = rtrim( substr( $p, strlen( CBV_PATH ) ), '/' );
@@ -97,6 +98,7 @@ function cbv_front_app( $extra ) {
 }
 
 function cbv_front_login( $err, $user = '', $self = '' ) {
+	$alone = cbv_alone();
 	$u = cbv_asset( '' );
 	?><!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -127,16 +129,17 @@ button { width: 100%; height: 50px; margin-top: 6px; border: 0; border-radius: 1
 </style></head><body>
 <main class="card">
 	<h1><img src="<?php echo esc_url( $u . 'icon.svg?v=3' ); ?>" alt="">Chabad Stats</h1>
-	<p class="sub">Sign in with your Chabad Mail username and password.</p>
+	<p class="sub"><?php echo $alone ? 'Sign in with your email and password.' : 'Sign in with your Chabad Mail username and password.'; ?></p>
 	<?php if ( $err ) : ?><p class="msg" role="alert"><?php echo esc_html( $err ); ?></p><?php endif; ?>
 	<form method="post" action="<?php echo esc_url( $self ?: cbv_site_app() . '/' ); ?>">
-		<label for="u">Username</label>
-		<input id="u" name="cbm_user" type="text" value="<?php echo esc_attr( $user ); ?>" autocomplete="username" autocapitalize="none" spellcheck="false" required<?php echo $user ? '' : ' autofocus'; ?>>
+		<label for="u"><?php echo $alone ? 'Email' : 'Username'; ?></label>
+		<input id="u" name="<?php echo $alone ? 'email' : 'cbm_user'; ?>" type="<?php echo $alone ? 'email' : 'text'; ?>" value="<?php echo esc_attr( $user ); ?>" autocomplete="username" autocapitalize="none" spellcheck="false" required<?php echo $user ? '' : ' autofocus'; ?>>
 		<label for="p">Password</label>
-		<input id="p" name="cbm_pw" type="password" autocomplete="current-password" required<?php echo $user ? ' autofocus' : ''; ?>>
+		<input id="p" name="<?php echo $alone ? 'pw' : 'cbm_pw'; ?>" type="password" autocomplete="current-password" required<?php echo $user ? ' autofocus' : ''; ?>>
 		<button type="submit">Sign in</button>
 	</form>
-	<p class="foot">WordPress admin? <a href="<?php echo esc_url( wp_login_url( cbv_site_app() . '/' ) ); ?>">Sign in with WordPress</a>.</p>
+	<?php if ( $alone ) : ?><p class="foot"><a href="<?php echo esc_url( admin_url( 'reset.php' ) ); ?>">Forgot your password?</a></p>
+	<?php else : ?><p class="foot">WordPress admin? <a href="<?php echo esc_url( wp_login_url( cbv_site_app() . '/' ) ); ?>">Sign in with WordPress</a>.</p><?php endif; ?>
 </main></body></html>
 <?php
 }

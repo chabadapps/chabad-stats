@@ -30,7 +30,7 @@ function cbv_app_live() { return '' !== cbv_app_host() && '1' === (string) get_o
 function cbv_on_app_host() { return '' !== cbv_app_host() && cbv_app_host() === cbv_req_host(); }
 function cbv_scheme() { return 'http' === parse_url( home_url(), PHP_URL_SCHEME ) ? 'http' : 'https'; }
 /** yoursite/stats, whether or not an own address is in use */
-function cbv_site_app() { return home_url( '/' . CBV_SLUG ); }
+function cbv_site_app() { return cbv_alone() ? home_url() : home_url( '/' . CBV_SLUG ); } // without WordPress the whole address is the app's
 /** The API on the address being used right now. */
 function cbv_rest( $path = '' ) { return cbv_on_app_host() ? CBV_URL . '/wp-json/cbv/v1/' . $path : rest_url( 'cbv/v1/' . $path ); }
 

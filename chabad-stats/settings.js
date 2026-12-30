@@ -94,7 +94,7 @@ window.CBV_SETTINGS = function (s, H) {
 		'<div class="cbv-tools" style="margin-top:12px"><select class="cbv-sel" id="st-tsite">' + sites.map(function (k) { return '<option value="' + k + '">' + esc(s.sites[k]) + '</option>'; }).join('') + '</select><button class="cbv-btn" id="st-test">Send me a test report now</button></div></div></section>' +
 
 		'<section class="cbv-card" style="margin-top:16px"><header><h3>Goals (conversions)</h3><button class="cbv-btn" id="st-gadd">Add goal</button></header><div class="inner">' +
-		'<p class="mut" style="margin-top:0">Events recorded automatically: <b>donation</b> (GiveWP gift completed, sent by our server), <b>form</b> (Gravity Forms confirmation / static-site form send), <b>download</b>, <b>outbound</b>. Or use “Page address contains”, e.g. <code>/thank-you</code>.</p>' +
+		'<p class="mut" style="margin-top:0">Events recorded automatically: ' + (window.CBV && window.CBV.alone ? '<b>donation</b> (when your thank-you page reports it), ' : '<b>donation</b> (GiveWP gift completed, sent by our server), ') + '<b>form</b> (Gravity Forms confirmation / static-site form send), <b>download</b>, <b>outbound</b>. Or use “Page address contains”, e.g. <code>/thank-you</code>.</p>' +
 		'<div class="cbv-scroll"><table class="cbv-tbl"><thead><tr><th>Name</th><th>Type</th><th>Match</th><th></th></tr></thead><tbody id="st-goals">' + goalRows() + '</tbody></table></div></div></section>' +
 
 		'<p style="margin:16px 0"><button class="cbv-btn pri" id="st-save">Save settings</button></p>' +

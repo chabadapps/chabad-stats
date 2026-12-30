@@ -9,6 +9,15 @@ header( 'Cache-Control: no-store' );
 header( 'X-Robots-Tag: noindex' );
 header( 'Content-Type: application/json; charset=utf-8' );
 if ( 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) { http_response_code( 'OPTIONS' === ( $_SERVER['REQUEST_METHOD'] ?? '' ) ? 204 : 405 ); exit; }
+if ( is_file( dirname( __DIR__ ) . '/sa/stats-light.php' ) ) { // the version without WordPress
+	ob_start();
+	require dirname( __DIR__ ) . '/sa/stats-light.php';
+	list( $cbv_a, $cbv_code ) = cbv_collect( (string) ( $_GET['a'] ?? '' ) );
+	ob_end_clean();
+	http_response_code( $cbv_code );
+	echo json_encode( $cbv_a );
+	exit;
+}
 define( 'SHORTINIT', true );
 $cbv_wp = '';
 foreach ( array( __DIR__, dirname( (string) ( $_SERVER['SCRIPT_FILENAME'] ?? '' ) ) ) as $cbv_d )

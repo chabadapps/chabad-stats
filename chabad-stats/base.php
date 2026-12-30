@@ -4,6 +4,9 @@
  */
 if ( ! defined( 'ABSPATH' ) ) exit;
 
+/** Running without WordPress (the standalone version)? */
+function cbv_alone() { return defined( 'CBV_STANDALONE' ); }
+
 /** Your sites: key => [id, name, host]. Changed in wp-admin → Chabad Stats → Sites & Setup. Keys are two or more small letters and never change. */
 function cbv_sites_base() { $s = get_option( 'cbv_sites', array() ); return is_array( $s ) ? $s : array(); }
 /** "www.Example.org" → "example.org" */

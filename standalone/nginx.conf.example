@@ -1,0 +1,9 @@
+# Chabad Stats (standalone) on nginx: put these inside the server { } block for its address.
+root /path/to/chabad-stats;
+index index.php;
+location ~ ^/(config\.php|config-sample\.php|data/|chabad-stats-data-|sa/.+\.php$|chabad-stats/(?!c\.php$).+\.php$|\.git|.+\.md$) { deny all; return 404; }
+location / { try_files $uri /index.php$is_args$args; }
+location = /cron.php { include fastcgi_params; fastcgi_param SCRIPT_FILENAME $document_root/cron.php; fastcgi_pass unix:/run/php/php-fpm.sock; }
+location = /chabad-stats/c.php { include fastcgi_params; fastcgi_param SCRIPT_FILENAME $document_root/chabad-stats/c.php; fastcgi_pass unix:/run/php/php-fpm.sock; }
+location = /index.php { include fastcgi_params; fastcgi_param SCRIPT_FILENAME $document_root/index.php; fastcgi_pass unix:/run/php/php-fpm.sock; }
+location ~ \.php$ { return 404; }

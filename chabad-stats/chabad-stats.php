@@ -3,7 +3,7 @@
  * Plugin Name: Chabad Stats
  * Plugin URI: https://www.chabadbuffalo.com/apps/stats/
  * Description: See who is visiting your websites, as it happens: visitor activity, session replays, heatmaps, traffic sources, links, weekly emails and a phone app. Everything stays on your own server.
- * Version: 1.1.1
+ * Version: 1.2.0
  * Requires at least: 6.0
  * Requires PHP: 8.0
  * Author: ChabadBuffalo.com
@@ -26,7 +26,7 @@
 if ( ! defined( 'ABSPATH' ) ) exit;
 if ( defined( 'CBV_VER' ) ) return; // another copy of Chabad Stats is already running
 
-define( 'CBV_VER', '1.1.1' );
+define( 'CBV_VER', '1.2.0' );
 define( 'CBV_DIR', __DIR__ );
 define( 'CBV_FILE', __FILE__ );
 require_once __DIR__ . '/base.php';
@@ -75,7 +75,7 @@ function cbv_t() {
 /* ---------- install ---------- */
 function cbv_install() {
 	global $wpdb;
-	require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+	if ( ! function_exists( 'dbDelta' ) ) require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 	$t = cbv_t();
 	$c = $wpdb->get_charset_collate();
 	dbDelta( "CREATE TABLE {$t['v']} (
@@ -126,7 +126,7 @@ function cbv_install() {
 	cbv_more_install();
 	cbv_push_install();
 	if ( ! get_option( 'cbv_first_day' ) ) update_option( 'cbv_first_day', wp_date( 'Y-m-d', null, cbv_tz() ), true );
-	if ( ! cbv_sites_base() ) cbv_site_add( home_url( '/' ) );
+	if ( ! cbv_sites_base() && ! cbv_alone() ) cbv_site_add( home_url( '/' ) );
 	update_option( 'cbv_db', CBV_VER, false );
 }
 register_activation_hook( __FILE__, function () {
@@ -217,6 +217,7 @@ function cbv_boot( $extra ) {
 		'host'  => preg_replace( '#^https?://#', '', CBV_URL ),
 		'setup' => current_user_can( 'manage_options' ) ? admin_url( 'admin.php?page=chabad-stats-setup' ) : '',
 		'home'  => cbv_home_site(),
+		'alone' => cbv_alone() ? 1 : 0,
 		'sites' => $sites,
 		'tz'    => CBV_TZ,
 		'first' => cbv_first_day(),

@@ -106,6 +106,7 @@ function cbv_gsc_user() {
 	return (int) $wpdb->get_var( $wpdb->prepare( "SELECT user_id FROM {$wpdb->usermeta} WHERE meta_key = %s AND meta_value <> '' ORDER BY user_id LIMIT 1", $wpdb->get_blog_prefix() . 'googlesitekit_access_token' ) );
 }
 function cbv_r_gsc( WP_REST_Request $q ) {
+	if ( cbv_alone() ) return array( 'ok' => 0, 'why' => 'This version isn’t connected to Google Search Console, so the words people type into Google aren’t here. You can see them at search.google.com/search-console.' );
 	$site = (string) $q['site'];
 	$home = cbv_home_site();
 	if ( 'all' === $site || '' === $site ) $site = $home;
