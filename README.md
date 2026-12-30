@@ -2,7 +2,7 @@
 
 See who visits your Chabad institution's websites, how they found you and what they did. It runs on your own server, as a WordPress plugin or on its own without WordPress.
 
-**[Download](https://github.com/chabadbuffalo/chabad-stats/releases/latest)** · **[See more pictures](https://www.chabadapps.com/stats/)** · **[Setup guide](SETUP.md)**
+**[Download](https://github.com/chabadapps/chabad-stats/releases/latest)** · **[See more pictures](https://www.chabadapps.com/stats/)** · **[Setup guide](SETUP.md)**
 
 ![Summary](docs/summary.jpg)
 
@@ -45,7 +45,7 @@ In the WordPress version, donations are counted from GiveWP. On another donation
 
 ## Install
 
-1. Download `chabad-stats.zip` from the [latest release](https://github.com/chabadbuffalo/chabad-stats/releases/latest).
+1. Download `chabad-stats.zip` from the [latest release](https://github.com/chabadapps/chabad-stats/releases/latest).
 2. Back up your website.
 3. In WordPress, go to **Plugins → Add New → Upload Plugin**, choose the file and activate it.
 4. Open **Chabad Stats → Sites & Setup**. It starts recording that site right away.
