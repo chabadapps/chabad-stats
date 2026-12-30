@@ -85,5 +85,3 @@ Email [apps@chabadbuffalo.com](mailto:apps@chabadbuffalo.com). Please don't send
 GPL v2 or later. See [LICENSE](LICENSE). You may use it, change it and pass it on; versions you pass on must stay open too.
 
 Uses rrweb (MIT), the MaxMind reader (Apache 2.0) and Open Sans (OFL); their notices are in `chabad-stats/lib/`. Location data by [DB-IP](https://db-ip.com) and [GeoNames](https://www.geonames.org) (CC BY 4.0).
-
-Made by [ChabadBuffalo.com](https://www.chabadbuffalo.com/).

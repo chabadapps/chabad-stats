@@ -1,13 +1,13 @@
 <?php
 /**
  * Plugin Name: Chabad Stats
- * Plugin URI: https://www.chabadbuffalo.com/apps/stats/
+ * Plugin URI: https://www.chabadapps.com/stats/
  * Description: See who is visiting your websites, as it happens: visitor activity, session replays, heatmaps, traffic sources, links, weekly emails and a phone app. Everything stays on your own server.
  * Version: 1.2.0
  * Requires at least: 6.0
  * Requires PHP: 8.0
- * Author: ChabadBuffalo.com
- * Author URI: https://www.chabadbuffalo.com/apps/
+ * Author: ChabadApps.com
+ * Author URI: https://www.chabadapps.com/
  * License: GPLv2 or later
  *
  * Files:
