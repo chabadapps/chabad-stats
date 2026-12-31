@@ -154,6 +154,7 @@ These are the things that most often get in the way.
 - **Forms on your website should send with POST.** A form that sends with GET puts what people typed into the page's address, and page addresses are recorded.
 - **No referrer** on a visit means the person typed the address or used a bookmark. That is normal.
 - **City and region** are a best guess from the IP address. On a phone they can be a different city.
+- **A visit counts as real** after 5 seconds with scrolling, tapping or a second page (new in 3.0). The rest are under Recent Activity → **Other Visits**, each with the reason, and don't notify. A new visit starts there and moves to Visitor Activity once it is found real. Without replays there is nothing to judge by, so only cloud computers and places you left out go there. Summary counts real visits; the other reports count all of them.
 - **Many visits from one far place** in a short time are usually bots. Add the place under **Leave visits from these places out**.
 - **You don't need Cloudflare.** Visitors' addresses, cities and providers are worked out on your own server.
 - **Backups.** Back up the database, the recordings folder and (without WordPress) `config.php`. Keep a copy somewhere other than this server.

@@ -69,7 +69,8 @@
 	function record(set) {
 		if (recOn || (!set.replay && !set.heat)) return;
 		recOn = true;
-		w.cbsConfig = { site: ID, set: set, ep: ep, key: function () { return token; } };
+		w.cbsConfig = { site: ID, set: set, ep: ep, key: function () { return token; },
+			real: function (r) { fetch(API + 'real', { method: 'POST', mode: 'cors', credentials: 'omit', keepalive: true, headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(r) }).catch(function () {}); } };
 		var s = d.createElement('script'); s.src = DIR + 'recorder.js' + (tag.src.match(/\?.*$/) || [''])[0]; s.async = true;
 		s.setAttribute('data-cfasync', 'false'); (d.head || d.documentElement).appendChild(s);
 	}

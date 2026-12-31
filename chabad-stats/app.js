@@ -126,7 +126,7 @@
 		if (C.nonce) h['X-WP-Nonce'] = C.nonce;
 		if (C.token) h['X-CBM-Token'] = C.token; if (C.own) h['X-CBV-Token'] = C.own;
 		if (opt.body) h['Content-Type'] = 'application/json';
-		return fetch(C.root + path, { method: opt.method || 'GET', headers: h, credentials: 'same-origin', cache: 'no-store', body: opt.body ? JSON.stringify(opt.body) : undefined })
+		return fetch(C.root + (C.root.indexOf('?') > -1 ? path.replace('?', '&') : path), { method: opt.method || 'GET', headers: h, credentials: 'same-origin', cache: 'no-store', body: opt.body ? JSON.stringify(opt.body) : undefined })
 			.then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j && j.message || ('Error ' + r.status)); return j; }); });
 	}
 
@@ -184,6 +184,7 @@
 	function rangeDays() {
 		var t = today();
 		switch (st.r) {
+			case 'last24': return [ymdAdd(t, -1), t]; // only from a day screen's row (dayR)
 			case 'today': return [t, t];
 			case 'yesterday': return [ymdAdd(t, -1), ymdAdd(t, -1)];
 			case '30d': return [ymdAdd(t, -29), t];
@@ -193,7 +194,7 @@
 			default: return [ymdAdd(t, -6), t];
 		}
 	}
-	function rangeLabel() { var d = rangeDays(); return d[0] === d[1] ? wdLabel(d[0]) : dayLabel(d[0]) + ' – ' + dayLabel(d[1]) + ' ' + d[1].slice(0, 4); }
+	function rangeLabel() { if (st.r === 'last24') return 'Last 24 hours'; var d = rangeDays(); return d[0] === d[1] ? wdLabel(d[0]) : dayLabel(d[0]) + ' – ' + dayLabel(d[1]) + ' ' + d[1].slice(0, 4); }
 
 	var SD = null, sdP = null, bgN = 0, bgNew = false, bgT = null;
 	function sdb() {
@@ -275,7 +276,7 @@
 		p.then(end, end);
 		return p;
 	}
-	function loadRange() { var d = rangeDays(); return load({ site: st.site, from: d[0], to: d[1] }); }
+	function loadRange() { if (st.r === 'last24') return load({ site: st.site, last24: 1 }); var d = rangeDays(); return load({ site: st.site, from: d[0], to: d[1] }); }
 	function loadDay() { return st.day === 'last24' ? load({ site: st.site, last24: 1 }) : load({ site: st.site, from: st.day === 'today' ? today() : st.day, to: st.day === 'today' ? today() : st.day }); }
 
 	/* traffic sources */
@@ -325,7 +326,8 @@
 			ks.forEach(function (u) {
 				v.parts.push({ s: u.s, id: u.id, rp: u.rp });
 				u.p.forEach(function (p) { p[4] = u.s; v.p.push(p); });
-				v.e = v.e.concat(u.e); v.n += u.n; v.rp += u.rp;
+				v.e = v.e.concat(u.e); v.n += u.n; v.rp += u.rp; if (!u.wy) v.wy = ''; // real on one of our sites = real
+			
 				v.t0 = Math.min(v.t0, u.t0); v.t1 = Math.max(v.t1, u.t1);
 			});
 			v.p.sort(function (a, b) { return a[0] - b[0]; });
@@ -399,6 +401,7 @@
 		{ g: 'System', k: 'device', n: 'Device', t: 'text', get: function (v) { return [devName(v.dv) + ' ' + sys2(v) + ' ' + v.sc]; } },
 		{ g: 'Visitor', k: 'label', n: 'Visitor Label', t: 'sel', opts: function () { var o = [['*', '(any labelled visitor)']]; Object.keys(LABELS).forEach(function (id) { o.push([LABELS[id].n, LABELS[id].n]); }); return o; }, get: function (v) { return v._lbl ? [v._lbl, '*'] : []; } },
 		{ g: 'Visitor', k: 'new', n: 'New or Returning', t: 'sel', opts: function () { return [['new', 'New visitor'], ['ret', 'Returning visitor']]; }, get: function (v) { return [v.nw ? 'new' : 'ret']; } },
+		{ g: 'Visitor', k: 'real', n: 'Visits', t: 'sel', opts: function () { return [['1', 'Real visits'], ['0', 'Other visits (likely bots, very short)']]; }, get: function (v) { return [v.wy ? '0' : '1']; } },
 		{ g: 'Visitor', k: 'site', n: 'Site', t: 'sel', opts: function () { return C.sites.map(function (s) { return [s.k, s.name]; }); }, get: function (v) { return [v.s]; } }
 	];
 	var FDK = {};
@@ -419,6 +422,8 @@
 		return f.op === 'not' ? !hit : hit;
 	}
 	function applyF(visits) { return st.f.length ? visits.filter(function (v) { return st.f.every(function (f) { return fmatch(f, v); }); }) : visits; }
+	/* Summary counts real visits only. While fn runs, the "real visits" filter is on, so a tile and the list it opens show the same count. */
+	function withReal(fn) { var keep = st.f; st.f = keep.some(function (f) { return f.k === 'real'; }) ? keep : keep.concat([{ k: 'real', op: 'is', v: '1' }]); try { return fn(); } finally { st.f = keep; } }
 	function fText(f) {
 		var d = FDK[f.k]; if (!d) return f.k;
 		var val;
@@ -506,7 +511,7 @@
 		{ v: 'links', n: 'Links', i: 'came' },
 		{ v: 'pixels', n: 'Pixels', i: 'pixel' },
 		{ v: 'shared', n: 'Shared links', i: 'share' },
-		{ g: 'Recent Activity', i: 'clock', items: [['replays', 'Session Replays'], ['paths', 'Visitor Paths'], ['pageviews', 'Page View Activity'], ['kwactivity', 'Keyword Activity'], ['camefrom', 'Came From Activity'], ['downloads', 'Download Activity'], ['exits', 'Exit Link Activity'], ['map', 'Visitor Map'], ['ip', 'Lookup IP Address']] },
+		{ g: 'Recent Activity', i: 'clock', items: [['other', 'Other Visits'], ['replays', 'Session Replays'], ['paths', 'Visitor Paths'], ['pageviews', 'Page View Activity'], ['kwactivity', 'Keyword Activity'], ['camefrom', 'Came From Activity'], ['downloads', 'Download Activity'], ['exits', 'Exit Link Activity'], ['map', 'Visitor Map'], ['ip', 'Lookup IP Address']] },
 		{ v: 'bots', n: 'Bots', i: 'bot' },
 		{ g: 'Project Config', i: 'gear', items: [['labels', 'Labels & Hidden Visitors'], ['settings', 'Alerts, Reports & API'], ['help', 'Help']] }
 	];
@@ -540,7 +545,8 @@
 			if (a.hasAttribute('data-gh')) { var g = a.parentNode, on = !g.classList.contains('open');
 				if (!APP.classList.contains('drawer') && window.matchMedia('(max-width: 900px)').matches) { APP.classList.add('drawer'); on = true; } g.classList.toggle('open', on); a.setAttribute('aria-expanded', on); return; }
 			APP.classList.remove('drawer');
-			go(a.dataset.v, { tab: '' });
+			var mf = st.f.filter(function (f) { return f.k !== 'real'; }); // the filter a Summary tile brought along ends at the menu
+			go(a.dataset.v, { tab: '', f: mf.length ? JSON.stringify(mf) : '' });
 		});
 		$('.cbv-sitepick', APP).addEventListener('change', function () {
 			try { var p = JSON.parse(localStorage.getItem('cbv_prefs') || '{}'); p.site = this.value; localStorage.setItem('cbv_prefs', JSON.stringify(p)); } catch (e) {}
@@ -590,6 +596,7 @@
 		if (foot) return '<label class="cbv-fsel">' + ic('cal') + '<select data-range aria-label="Date range">' + RANGES.map(function (x) { return '<option value="' + x[0] + '"' + (st.r === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></label>';
 		var o = [['today', 'Today'], ['yesterday', 'Yesterday'], ['7d', 'Last 7 Days'], ['30d', 'Last 30 Days'], ['month', 'This Month'], ['lastmonth', 'Last Month'], ['custom', 'Custom…']];
 		var d = rangeDays();
+		if (st.r === 'last24') o = [['last24', 'Last 24 Hours']].concat(o);
 		return '<select class="cbv-sel" data-range>' + o.map(function (x) { return '<option value="' + x[0] + '"' + (st.r === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select>' +
 			(st.r === 'custom' ? '<input type="date" class="cbv-in" data-from value="' + d[0] + '" min="' + C.first + '" max="' + today() + '"><input type="date" class="cbv-in" data-to value="' + d[1] + '" min="' + C.first + '" max="' + today() + '">' : '');
 	}
@@ -627,7 +634,7 @@
 
 	/* live refresh */
 	var timer = null, renderSeq = 0;
-	var LIVE_VIEWS = { realtime: 1, activity: 1, paths: 1, pageviews: 1, camefrom: 1, kwactivity: 1, downloads: 1, exits: 1 };
+	var LIVE_VIEWS = { realtime: 1, activity: 1, other: 1, paths: 1, pageviews: 1, camefrom: 1, kwactivity: 1, downloads: 1, exits: 1 };
 	var seen = null; // visit id → t1 shown last time
 	function schedule() {
 		clearTimeout(timer);
@@ -687,7 +694,7 @@
 		return '<div class="cbv-scroll"><table class="cbv-tbl"><thead><tr><th>' + esc(opt.h || 'Name') + '</th><th class="n">' + esc(opt.c || 'Count') + '</th><th class="n">%</th></tr></thead><tbody>' +
 			lim.map(function (r) { var cell = opt.fmt ? opt.fmt(r[0]) : esc(r[0]), f = opt.rf ? opt.rf(r[0]) : null;
 				if (f) cell = '<button class="cbv-rowf" data-rowf="' + esc(JSON.stringify(f)) + '" title="Show only these visitors">' + cell + '</button>';
-					else if (opt.gd) cell = glink(opt.gd, opt.gk ? opt.gk(r[0]) : r[0], cell) + (opt.out && safeUrl(r[0]) ? ' <a class="cbv-out" target="_blank" rel="noopener noreferrer" href="' + esc(safeUrl(r[0])) + '" title="Open the link itself" aria-label="Open the link itself">' + ic('out') + '</a>' : '');
+					else if (opt.gd) cell = glink(opt.gd, opt.gk ? opt.gk(r[0]) : r[0], cell, opt.go) + (opt.out && safeUrl(r[0]) ? ' <a class="cbv-out" target="_blank" rel="noopener noreferrer" href="' + esc(safeUrl(r[0])) + '" title="Open the link itself" aria-label="Open the link itself">' + ic('out') + '</a>' : '');
 				return '<tr><td class="cbv-bar" style="--w:' + Math.max(1, r[1] / max * 100).toFixed(1) + '%">' + cell + '</td><td class="n">' + nf(r[1]) + '</td><td class="n">' + pct(r[1], total) + '</td></tr>'; }).join('') + '</tbody></table></div>';
 	}
 
@@ -725,7 +732,9 @@
 		ex: { n: 'Exit link clicked', get: function (v) { return v._ex; }, fmt: function (k) { return k.replace(/^https?:\/\/(www\.)?/, ''); } },
 		dl: { n: 'File downloaded', get: function (v) { return v._dl; }, fmt: function (k) { return k.replace(/^https?:\/\/(www\.)?/, ''); } }
 	};
-	function glink(gd, gv, html) { return '<a class="cbv-rowg" href="' + esc(href('group', { gd: gd, gv: gv, pg: 1, tab: '' })) + '" title="See everyone in this row">' + html + '</a>'; }
+	/* the day picked on a day screen, as the range of the screen its rows open */
+	function dayR() { return st.day === 'last24' || st.day === 'today' ? { r: st.day } : { r: 'custom', from: st.day, to: st.day }; }
+	function glink(gd, gv, html, over) { return '<a class="cbv-rowg" href="' + esc(href('group', Object.assign({ gd: gd, gv: gv, pg: 1, tab: '' }, over))) + '" title="See everyone in this row">' + html + '</a>'; }
 	/* a page inside a list: its name opens the page's own screen, the small arrow opens the page itself */
 	function pageA(v, p, txt) { return '<a class="url" href="' + esc(href('page', { pu: pkey(v, p), pg: 1, tab: '' })) + '" title="See this page: its numbers and everyone who went on it">' + esc(txt) + '</a> <a class="cbv-out" target="_blank" rel="noopener noreferrer" href="' + esc(purl(v, p)) + '" title="Open the page itself" aria-label="Open the page itself">' + ic('out') + '</a>'; }
 	var PT = {}; // page address → its latest title
@@ -829,14 +838,15 @@
 		}).catch(function () { canvas.parentNode.innerHTML = '<div class="cbv-empty">Chart could not load.</div>'; });
 	}
 
-	function kpiHtml(tv) {
+	function kpiHtml(tv, raw) { // tv = real visits; raw = every visit of today, for the last tile
+		var ownF = st.f.filter(function (f) { return f.k !== 'real'; }), av = raw.filter(function (v) { return ownF.every(function (f) { return fmatch(f, v); }); });
 		var now = Date.now(), on = tv.filter(function (v) { return now - v.t1 < 5 * 60000; }).length;
 		var multi = tv.filter(function (v) { return v.n > 1; }), avg = multi.length ? multi.reduce(function (a, v) { return a + v._len; }, 0) / multi.length : 0;
-		var tile = function (lab, val, sub, tip) { return '<div class="cbv-kpi"' + (tip ? ' title="' + esc(tip) + '"' : '') + '><small>' + lab + '</small><b>' + val + '</b>' + (sub ? '<em class="cbv-dl">' + sub + '</em>' : '') + '</div>'; };
+		var tile = function (to, lab, val, sub, tip, all) { return '<a class="cbv-kpi" href="' + esc(href(to, to === 'landing' ? { r: 'today' } : to === 'paths' && all ? { day: 'today', f: ownF.length ? JSON.stringify(ownF) : '' } : { day: 'today' })) + '" title="' + esc(tip) + '"><small>' + lab + '</small><b>' + val + '</b>' + (sub ? '<em class="cbv-dl">' + sub + '</em>' : '') + '</a>'; };
 		return '<div class="cbv-kpis"><a class="cbv-kpi now' + (on ? ' live' : '') + '" href="' + esc(href('realtime', {})) + '" title="Sessions active in the last 5 minutes. Click for Realtime."><small><i></i>Online now</small><b>' + nf(on) + '</b><em class="cbv-dl">last 5 min</em></a>' +
-			tile('Page views', fmtK(pvOf(tv)), 'today', nf(pvOf(tv)) + ' page views today') + tile('Sessions', fmtK(tv.length), 'today') + tile('Visitors', fmtK(visitorsOf(tv)), nf(newOf(tv)) + ' new') +
-			tile('Bounce rate', (tv.length ? Math.round(tv.filter(function (v) { return v.n <= 1; }).length / tv.length * 100) : 0) + '%', '', 'Sessions that saw one page only') +
-			tile('Avg. visit', avg ? sdur(avg) : '–', '', 'Average length of sessions with more than one page') + '</div>';
+			tile('pageviews', 'Page views', fmtK(pvOf(tv)), 'today', nf(pvOf(tv)) + ' page views today. Click to see each one.') + tile('paths', 'Sessions', fmtK(tv.length), 'today', 'Click for each session and the pages it saw.') + tile('activity', 'Visitors', fmtK(visitorsOf(tv)), nf(newOf(tv)) + ' new', 'Click for Visitor Activity.') +
+			tile('landing', 'Avg. visit', avg ? sdur(avg) : '–', '', 'Average length of sessions with more than one page. Click for the length by landing page.') +
+			tile('paths', 'All visitors', fmtK(visitorsOf(av)), 'with bots', nf(visitorsOf(av)) + ' visitors today, likely bots and very short visits included. Click for every session.', 1) + '</div>';
 	}
 	var kpiTimer = null;
 	VIEWS.summary = function () {
@@ -845,13 +855,16 @@
 		chartjs().catch(function () {}); // fetch the chart library while the numbers load
 		if (cdays[0] < C.first && cdays[1] >= C.first) cdays[0] = C.first;
 		return Promise.all([loadRange(), load({ site: st.site, from: today(), to: today() }), load({ site: st.site, from: cdays[0], to: cdays[1] }), savedGet('bots?site=' + st.site + '&from=' + d[0] + '&to=' + d[1]).catch(function () { return null; })]).then(function (r) {
+			var hd0 = head('', 'Today so far', filtersBtn() + (st.r === 'custom' ? rangeSel() : '')); // the top line keeps the user's own filters only
+			return withReal(function () {
 			var all = r[0], vs = applyF(all.visits), tv = applyF(r[1].visits), cvs = applyF(r[2].visits), bots = r[3];
 			CURV = vs;
 			var cd = chartData(cvs, cdays[0], cdays[1]);
 			var pv = pvOf(vs), se = vs.length;
 			var tot = [pvOf(cvs), cvs.length, visitorsOf(cvs), newOf(cvs)];
 			var totals = '<div class="cbv-totals">' + SERIES.map(function (s, i) { return '<label><span><input type="checkbox" data-ser="' + i + '" checked style="--c:' + s[2] + '"> ' + s[1] + '</span><b title="' + nf(tot[i]) + '">' + fmtK(tot[i]) + '</b></label>'; }).join('') + '</div>';
-			var todayLine = 'Today so far';
+			var okv = {}; vs.forEach(function (v) { okv[v.id] = 1; });
+			var clicks = all.clicks.filter(function (c) { return okv[c.v]; });
 			var pagesCard = tabsCard('Pages', [
 				{ k: 'entry', n: 'Entry Pages', full: href('pages-entry'), html: topTable(count(vs, function (v) { return v._entry ? pkey(v, v._entry) : null; }), se, { h: 'Page', c: 'Sessions', limit: 10, fmt: pageFmt }) },
 				{ k: 'top', n: 'Top Pages', full: href('pages-top'), html: topTable(count([].concat.apply([], vs.map(function (v) { return v.p.map(function (p) { return pkey(v, p); }); })), function (k) { return k; }), pv, { h: 'Page', c: 'Views', limit: 10, fmt: pageFmt }) },
@@ -873,14 +886,14 @@
 				{ k: 'rg', n: 'States / Regions', html: topTable(count(vs, function (v) { return v.rg ? rname(v.rg) + ', ' + v.cc : null; }), se, { h: 'Region', c: 'Sessions', limit: 10, gd: 'rg' }) },
 				{ k: 'ct', n: 'Cities', html: topTable(count(vs, function (v) { return v.ct ? v.ct + (v.rg ? ', ' + rname(v.rg) : '') + ', ' + v.cc : null; }), se, { h: 'City', c: 'Sessions', limit: 10, gd: 'ct' }) },
 				{ k: 'isp', n: 'ISPs', html: topTable(count(vs, function (v) { return v.x && v.x.isp ? v.x.isp : null; }), se, { h: 'ISP', c: 'Sessions', limit: 10, gd: 'isp', empty: 'No providers known for these visits.' }) }]);
-			var exits = count(all.clicks.filter(function (c) { return c.ty === 'outbound'; }), function (c) { return c.u; });
-			var dls = count(all.clicks.filter(function (c) { return c.ty === 'download'; }), function (c) { return c.u; });
+			var exits = count(clicks.filter(function (c) { return c.ty === 'outbound'; }), function (c) { return c.u; });
+			var dls = count(clicks.filter(function (c) { return c.ty === 'download'; }), function (c) { return c.u; });
 			var ufmt = function (k) { return esc(k.replace(/^https?:\/\/(www\.)?/, '').replace(/^mailto:/, '✉ ').replace(/^tel:/, '☎ ')); };
 			var exCard = '<section class="cbv-card"><header><h3>Exit Links</h3><a href="' + esc(href('exits')) + '">Activity ›</a></header><div class="inner">' + topTable(exits, exits.reduce(function (a, x) { return a + x[1]; }, 0), { h: 'Link', c: 'Clicks', limit: 8, fmt: ufmt, gd: 'ex', out: 1, empty: 'Clicks on links to other sites show here.' }) + '</div></section>';
 			var dlCard = '<section class="cbv-card"><header><h3>Downloads</h3><a href="' + esc(href('downloads')) + '">Activity ›</a></header><div class="inner">' + topTable(dls, dls.reduce(function (a, x) { return a + x[1]; }, 0), { h: 'File', c: 'Clicks', limit: 8, fmt: ufmt, gd: 'dl', out: 1, empty: 'Clicks on PDFs, images and other files show here.' }) + '</div></section>';
 			var conv = GOALS.map(function (g) { var n = vs.filter(function (v) { return v._conv.indexOf(g.id) >= 0; }).length; return [g.n, n]; });
 			var gCard = '<section class="cbv-card"><header><h3>Conversions</h3><a href="' + esc(href('goals')) + '">Goals ›</a></header><div class="inner"><table class="cbv-tbl"><thead><tr><th>Goal</th><th class="n">Sessions</th><th class="n">Rate</th></tr></thead><tbody>' + conv.map(function (c) { return '<tr><td>' + esc(c[0]) + '</td><td class="n">' + nf(c[1]) + '</td><td class="n">' + pct(c[1], se) + '</td></tr>'; }).join('') + '</tbody></table></div></section>';
-			var botLine = bots && bots.total ? '<p class="mut cbv-foot">' + ic('bot') + ' ' + nf(bots.total) + ' bot hits in this range (from our server logs) — about ' + pct(bots.total, bots.total + pv) + ' of all page loads. <a href="' + esc(href('bots')) + '">Bots ›</a></p>' : '';
+			var botLine = bots && bots.total ? '<p class="mut cbv-foot">' + ic('bot') + ' ' + nf(bots.total) + ' bot hits in this range, about ' + pct(bots.total, bots.total + pv) + ' of all page loads. <a href="' + esc(href('bots')) + '">Bots ›</a></p>' : '';
 			after(function (main) {
 				drawChart($('#cbv-chart', main), cd);
 				onExport(main, function () { csv('summary-' + st.site + '-' + cdays[0] + '-' + cdays[1], [[cd.hourly ? 'Hour' : 'Date', 'Page Views', 'Sessions', 'Visitors']].concat(cd.keys.map(function (k, i) { return [cd.hourly ? k + ':00' : k, cd.pv[i], cd.se[i], cd.vi[i]]; }))); });
@@ -893,13 +906,14 @@
 					var box = $('.cbv-kpis', main), site = st.site;
 					if (st.view !== 'summary' || !box || !box.isConnected) { clearInterval(kpiTimer); return; }
 					if (document.hidden) return;
-					load({ site: site, from: today(), to: today() }).then(function (t2) { if (box.isConnected && st.site === site) box.outerHTML = kpiHtml(applyF(t2.visits)); }).catch(function () {});
+					load({ site: site, from: today(), to: today() }).then(function (t2) { if (box.isConnected && st.site === site) box.outerHTML = withReal(function () { return kpiHtml(applyF(t2.visits), t2.visits); }); }).catch(function () {});
 				}, 60000);
 			});
 			var crs = '<label class="cbv-fsel">' + ic('cal') + '<select data-crange aria-label="Chart range">' + [['7d', 'Last 7 Days'], ['30d', 'Last 30 Days'], ['month', 'This Month'], ['lastmonth', 'Last Month']].map(function (x) { return '<option value="' + x[0] + '"' + (st.cr === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></label>';
-			return head('', todayLine, filtersBtn() + (st.r === 'custom' ? rangeSel() : '')) +
-				'<div class="cbv-body-in">' + kpiHtml(tv) + '<section class="cbv-card cbv-chartcard"><div class="inner"><div class="cbv-chartbox"><canvas id="cbv-chart"></canvas></div>' + totals + '</div><footer>' + crs + '<span class="auto">' + ic('filt') + '<b>Auto</b> (' + (cd.hourly ? 'Hourly' : 'Daily') + ')</span><button class="cbv-flink" data-export="x">' + ic('csv') + 'CSV</button></footer></section>' +
+			return hd0 +
+				'<div class="cbv-body-in">' + kpiHtml(tv, r[1].visits) + '<section class="cbv-card cbv-chartcard"><div class="inner"><div class="cbv-chartbox"><canvas id="cbv-chart"></canvas></div>' + totals + '</div><footer>' + crs + '<span class="auto">' + ic('filt') + '<b>Auto</b> (' + (cd.hourly ? 'Hourly' : 'Daily') + ')</span><button class="cbv-flink" data-export="x">' + ic('csv') + 'CSV</button></footer></section>' +
 				'<div class="cbv-grid2">' + pagesCard + srcCard + sysCard + locCard + exCard + dlCard + gCard + '</div>' + botLine + '</div>';
+			});
 		});
 	};
 
@@ -1330,6 +1344,61 @@
 			else if (k === 'sendv' && S.blob) navigator.share({ files: [new File([S.blob], fname, { type: 'video/mp4' })], title: 'Session replay' }).catch(function (e) { if (e && e.name !== 'AbortError') toast('This device could not share the file. Use Save video.'); });
 		});
 	}
+	/* drag the scrub bar, by finger or mouse. The library only takes a click on its thin line, and not even that while it fast-forwards
+	   over a quiet stretch; so the whole strip around the line is ours, and its own click is stopped. */
+	function scrub(player, box) {
+		var bar = box.querySelector('.rr-progress');
+		if (!bar) return;
+		var step = bar.querySelector('.rr-progress__step'), dot = bar.querySelector('.rr-progress__handler');
+		var on = false, was = false, to = 0, total = 0, timer = 0;
+		function at(e) {
+			var r = bar.getBoundingClientRect(), f = r.width ? Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) : 0;
+			to = f * total; paint();
+		}
+		function paint() { var p = (total ? to / total * 100 : 0) + '%'; if (step) step.style.width = p; if (dot) dot.style.left = p; }
+		function show() { timer = 0; if (!on) return; try { player.goto(to, false); } catch (x) {} paint(); } // the picture follows the drag
+		function end(e) {
+			if (!on) return;
+			on = false; clearTimeout(timer); timer = 0; bar.classList.remove('rpdrag');
+			if (e.type === 'pointerup') at(e);
+			player.goto(to, was && to < total - 50); // goes on playing if it was playing
+		}
+		bar.addEventListener('pointerdown', function (e) {
+			if (e.button || on) return;
+			e.preventDefault();
+			var r = player.getReplayer(); total = player.getMetaData().totalTime;
+			was = r.service.state.matches('playing');
+			try { if (r.speedService.state.matches('skipping')) { r.nextUserInteractionEvent = null; r.speedService.send({ type: 'BACK_TO_NORMAL' }); } } catch (x) {}
+			on = true; bar.classList.add('rpdrag');
+			try { bar.setPointerCapture(e.pointerId); } catch (x) {}
+			player.pause(); at(e); show();
+		});
+		bar.addEventListener('pointermove', function (e) { if (!on) return; at(e); if (!timer) timer = setTimeout(show, 120); });
+		bar.addEventListener('pointerup', end);
+		bar.addEventListener('pointercancel', end);
+		bar.addEventListener('click', function (e) { e.stopImmediatePropagation(); e.preventDefault(); }, true);
+	}
+	/* back 5 / forward 5 seconds, one on each side of the times and the scrub bar */
+	function skip5(player, box) {
+		var line = box.querySelector('.rr-timeline');
+		if (!line) return;
+		function go(by) {
+			var r = player.getReplayer(), total = player.getMetaData().totalTime, now = Math.min(total, Math.max(0, r.getCurrentTime())), ended = now >= total - 50;
+			// in the middle of fast-forwarding over a quiet stretch: back to normal speed first, or the 5 seconds would fly by
+			try { if (r.speedService.state.matches('skipping')) { r.nextUserInteractionEvent = null; r.speedService.send({ type: 'BACK_TO_NORMAL' }); } } catch (x) {}
+			var to = Math.min(total, Math.max(0, now + by));
+			if (ended && by < 0) player.goto(to, true); else player.goto(to); // keeps playing, or stays paused, as it was
+		}
+		function btn(by, label, arc) {
+			var b = document.createElement('button');
+			b.type = 'button'; b.className = 'rp5' + (by < 0 ? ' bk' : ''); b.title = label; b.setAttribute('aria-label', label);
+			b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + arc + '"/><text x="12" y="15.7" text-anchor="middle">5</text></svg>';
+			b.addEventListener('click', function () { go(by); });
+			return b;
+		}
+		line.insertBefore(btn(-5000, 'Back 5 seconds', 'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5'), line.firstChild);
+		line.appendChild(btn(5000, 'Forward 5 seconds', 'M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8M21 3v5h-5'));
+	}
 	function openReplay(v) {
 		if (!v || !v.rp) return;
 		var bg = document.createElement('div');
@@ -1367,6 +1436,7 @@
 			var H = Math.min(maxH, Math.round(W * rh / rw));
 			stage.innerHTML = '';
 			player = new Cls({ target: stage, props: { events: ev, width: W, height: H, autoPlay: true, skipInactive: true, speedOption: [1, 2, 4, 8], showController: true, mouseTail: false, UNSAFE_replayCanvas: false } });
+			skip5(player, stage); scrub(player, stage);
 		}).catch(function (e) { fail('Could not load the recording (' + (e.message || e) + ').'); });
 	}
 
@@ -1422,14 +1492,19 @@
 			(v.n <= 1 ? '<dt>Visit Page:</dt><dd>' + xlink(v, v._entry) + '</dd>' : '<dt>Entry Page:</dt><dd>' + xlink(v, v._entry) + '</dd><dt>Exit Page:</dt><dd>' + xlink(v, v._exit) + '</dd>') + (typeof extra === 'string' ? extra : '') + '</dl>' +
 			(tags ? '<div class="tags">' + tags + '</div>' : '') + '</article>';
 	}
-	VIEWS.activity = activityView('Visitor Activity', SKIPNOTE.trim(), function (vs0) {
-		var vs = vs0.filter(function (v) { return !skipLoc(v); }), list = pageSlice(vs);
+	/* Visitor Activity = the visits the notifications tell about; the rest have their own screen, Other Visits.
+	   v.wy = why a visit is not a real one, '' if it is (cbv_other_why in data.php). Reports count both. */
+	var WHY = { short: 'Under 5 seconds', still: 'No sign of a person (hardly any scrolling, tapping or mouse movement)', norec: 'Nothing was recorded (left right away, or the recorder was blocked)', cloud: 'Came from a cloud computer, not a home or phone', place: 'From a place you left out in Setup' };
+	VIEWS.activity = visitList('Visitor Activity', 'Real visits: at least 5 seconds, with signs of a person. Short visits and likely bots are under Recent Activity → Other Visits; the reports count them all.', false);
+	VIEWS.other = visitList('Other Visits', 'Visits left out of Visitor Activity and the notifications: under 5 seconds, no sign of a person, cloud computers, and places you left out in Setup. On Summary they count only in “All visitors”; the other reports still count them. A new visit starts here and moves to Visitor Activity once it is found real.', true);
+	function visitList(title, help, other) { return activityView(title, help, function (vs0) {
+		var vs = vs0.filter(function (v) { return !!v.wy === other; }), list = pageSlice(vs);
 		return { sub: nf(vs.length) + ' sessions · newest first' + (st.day === 'last24' ? ' · last 24 hours' : ''),
-			html: (list.length ? '<div class="cbv-vlist">' + list.map(vcard).join('') + '</div>' : '<div class="cbv-empty">No visitors match.</div>') + pager(vs.length),
-			csv: function () { return [['Site', 'Label', 'Page Views (visitor)', 'Page Views (session)', 'Exit Time', 'Session Length (s)', 'Resolution', 'Browser / OS', 'Device', 'Total Sessions', 'Location', 'ISP', 'IP', 'Referrer', 'Source', 'Entry Page', 'Exit Page', 'New']].concat(vs.map(function (v) {
-				return [v.s, v._lbl, v.tp, v.n, fdt(v.t1), v.n > 1 ? Math.round(v._len / 1000) : '', v.sc, sys1(v), sys2(v), v.tv, v._place, v.x ? v.x.isp : '', v.x ? v.x.ip : '', v._ref, CH[v._src.ch], v._entry ? purl(v, v._entry) : '', v._exit ? purl(v, v._exit) : '', v.nw ? 'yes' : ''];
+			html: (list.length ? '<div class="cbv-vlist">' + list.map(function (v) { return vcard(v, other ? '<dt>Why here:</dt><dd>' + esc(WHY[v.wy] || '') + '</dd>' : ''); }).join('') + '</div>' : '<div class="cbv-empty">No visitors match.</div>') + pager(vs.length),
+			csv: function () { return [['Site', 'Label', 'Page Views (visitor)', 'Page Views (session)', 'Exit Time', 'Session Length (s)', 'Resolution', 'Browser / OS', 'Device', 'Total Sessions', 'Location', 'ISP', 'IP', 'Referrer', 'Source', 'Entry Page', 'Exit Page', 'New'].concat(other ? ['Why here'] : [])].concat(vs.map(function (v) {
+				return [v.s, v._lbl, v.tp, v.n, fdt(v.t1), v.n > 1 ? Math.round(v._len / 1000) : '', v.sc, sys1(v), sys2(v), v.tv, v._place, v.x ? v.x.isp : '', v.x ? v.x.ip : '', v._ref, CH[v._src.ch], v._entry ? purl(v, v._entry) : '', v._exit ? purl(v, v._exit) : '', v.nw ? 'yes' : ''].concat(other ? [WHY[v.wy] || ''] : []);
 			})); } };
-	});
+	}); }
 	var OPENSTEPS = {};
 	function steps(v, all) {
 		var items = [];
@@ -1488,7 +1563,7 @@
 	VIEWS.exits = clickView('outbound', 'Exit Link Activity', 'Clicks on links that leave the site (incl. our other sites, email and phone links).', 'No exit-link clicks on this day.');
 	VIEWS.map = activityView('Visitor Map', 'Circles are sized by sessions. Positions are city centres from our own GeoNames table.', function (vs) {
 		var rows = count(vs, function (v) { return v._place || cname(v.cc) || null; });
-		return { paged: false, sub: nf(vs.length) + ' sessions', html: '<div class="cbv-bigmap" data-mapbox></div><div style="margin-top:14px">' + topTable(rows, vs.length, { h: 'Place', c: 'Sessions' }) + '</div>',
+		return { paged: false, sub: nf(vs.length) + ' sessions', html: '<div class="cbv-bigmap" data-mapbox></div><div style="margin-top:14px">' + topTable(rows, vs.length, { h: 'Place', c: 'Sessions', gd: 'place', go: dayR() }) + '</div>',
 			after: function (m) { drawMap($('[data-mapbox]', m), vs); }, csv: function () { return [['Place', 'Sessions']].concat(rows); } };
 	});
 	VIEWS.ip = function () {
@@ -1893,9 +1968,10 @@
 	};
 	VIEWS.help = function () {
 		var H = [['Projects', 'Page views per site today, yesterday, this month and in total.'],
-			['Summary', 'The tiles along the top are today so far: who is on the site now (last 5 minutes), page views, sessions, visitors, bounce rate and average visit; they refresh every minute. Today’s unfinished part of the chart is a dashed line. In Sources, Referrers, Countries, Regions and Cities, click a name to filter everything by it. Below the tiles: a chart for the range you pick, and the top pages, sources, systems, places, exit links, downloads and conversions. Every card has a “Full Report”.'],
+			['Summary', 'Every number here except “All visitors” (which has the bots too) counts real visits only (the same visits as Visitor Activity); likely bots and very short visits are under Recent Activity → Other Visits, and the other reports still count them. The tiles along the top are today so far: who is on the site now (last 5 minutes), page views, sessions, visitors, average visit and all visitors with bots; click one to open its list for today; they refresh every minute. Today’s unfinished part of the chart is a dashed line. In Sources, Referrers, Countries, Regions and Cities, click a name to filter everything by it. Below the tiles: a chart for the range you pick, and the top pages, sources, systems, places, exit links, downloads and conversions. Every card has a “Full Report”.'],
 			['Sessions, visitors', 'A <b>session</b> is one visit (it ends after 30 minutes without activity, and also at the top of each hour when the visitor opens a new page). A <b>visitor</b> is one person/device: our add-on keeps a random id in the browser, otherwise a monthly id is used.'],
-			['Visitor Activity', 'One block per session, newest first. The round play button on the left shows only when that session has a replay. Click a block or the magnifier next to Total Sessions to see all of that visitor’s sessions and paths. The tag icon after the IP names the visitor. Day buttons and pages are along the bottom.'],
+			['Visitor Activity', 'Real visits only: at least 5 seconds, with signs of a person. One block per session, newest first. The round play button on the left shows only when that session has a replay. Click a block or the magnifier next to Total Sessions to see all of that visitor’s sessions and paths. The tag icon after the IP names the visitor. Day buttons and pages are along the bottom.'],
+			['Other Visits', 'Under Recent Activity: the visits left out of Visitor Activity and the notifications (under 5 seconds, no sign of a person, cloud computers, and places you left out in Setup), each with the reason. On Summary they count only in “All visitors”; the other reports count them too. If you switch replays off, only cloud computers and those places are left out.'],
 			['Filters', '“Add Filter” narrows any list or report. Each filter can include (=) or exclude (≠). Filters stay in the page address, so you can bookmark a filtered view.'],
 			['IP / ISP / phone model', 'The provider and city come from files on this server (<a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a>) or from Cloudflare if your site uses it. Nothing about a visitor is sent to anyone else.'],
 			['Live', 'On Visitor Activity (in the menu right under Summary) and the Recent Activity lists, “Live” refreshes every 30 seconds; new or updated sessions flash blue.'],
@@ -1906,8 +1982,8 @@
 			['Pixels', 'An invisible image that counts a view where our tracker cannot run, such as an email. Paste its image tag into the email.'],
 			['Keywords', C.alone ? 'The words that Bing, DuckDuckGo, Yahoo or tagged ads pass along with a visit. Google doesn’t pass them; see search.google.com/search-console for those.' : 'The real words people typed into Google, from Google Search Console, about two days behind. Needs Google’s Site Kit plugin, connected.'],
 			['One journey across our sites', 'When a visitor goes from one of our sites to another (same device, within 30 minutes), All sites shows it as one session: every site is named in the tag (“Main site → Hebrew School”), the pages of all of them are in order, and the recording plays through from one site to the next. With one site picked, that site’s part is shown and the tag still names the whole journey.'],
-			['Notifications', 'Project Config → Alerts, Reports & API → Notifications on this device: a notification for every new visit, or only for labelled visitors you asked to be told about. Each phone or computer is switched on separately.'],
-			['Replays & heatmaps', 'Sessions are recorded; the round play button plays the recording right here, and Recent Activity → Session Replays lists them all. Recordings are kept ' + (C.keep || 30) + ' days. The share button at the top of a recording makes a link anyone can open without signing in; Magnify Visitor has a Share button for that visitor’s log. Shared links lists them all with how often each was opened. Heatmaps shows where people click and how far they scroll on a page.'],
+			['Notifications', 'Project Config → Alerts, Reports & API → Notifications on this device: a notification for every real visit (at least 5 seconds, no bots), or only for labelled visitors you asked to be told about. Each phone or computer is switched on separately.'],
+			['Replays & heatmaps', 'Sessions are recorded; the round play button plays the recording right here, and Recent Activity → Session Replays lists them all. Recordings are kept ' + (C.keep || 30) + ' days. In the player, drag the bar or use the two round buttons to go 5 seconds back or forward. The share button at the top of a recording makes a link anyone can open without signing in; Magnify Visitor has a Share button for that visitor’s log. Shared links lists them all with how often each was opened. Heatmaps shows where people click and how far they scroll on a page.'],
 			['Click a row to see the people', 'In the reports, click a page, a source, a referring site, a country, a city, a campaign, a browser… and a screen opens with its numbers and every session in it, in the same blocks as Visitor Activity. The small arrow next to a page or link opens the page itself. Inside that screen, clicking a source or country narrows it (a filter chip appears on top; click the chip to remove it).'],
 			['Exports', 'Every list and report has “Export CSV” for what is on screen (with filters).']];
 		return head('Help', 'What each report means') + '<div class="cbv-body-in"><div class="cbv-panel pad">' + H.filter(Boolean).map(function (h) { return '<h3 class="cbv-h">' + esc(h[0]) + '</h3><p style="margin:0;color:var(--mut)">' + h[1] + '</p>'; }).join('') + '</div></div>';
@@ -2036,30 +2112,12 @@
 		}
 		if (!old) leaveAsk();
 	});
+	/* a small line for 3 seconds: Back while it shows leaves; when it goes, history.forward() puts the app back, so the next Back asks again */
 	function leaveAsk() {
-		var push = false; try { push = !!localStorage.getItem('cbv_push_id'); } catch (x) {}
-		var bg = document.createElement('div');
-		bg.className = 'cbv-dlg-bg cbv-leave';
-		bg.innerHTML = '<div class="cbv-dlg" role="alertdialog" aria-modal="true" aria-labelledby="cbv-leave-h">' +
-			'<h3 id="cbv-leave-h">Done for now?</h3><p class="cbv-leave-p">' +
-			(push ? 'Chabad Stats will close. New visitors will still reach you as notifications.' : 'Chabad Stats will close. Visits keep counting while you’re away, and they’ll be here when you come back.') +
-			'</p><div class="acts"><button type="button" class="cbv-btn" data-leave="go">Close app</button><button type="button" class="cbv-btn pri" data-leave="stay">Keep looking</button></div></div>';
-		document.body.appendChild(bg);
-		function stay() { bg.remove(); document.removeEventListener('keydown', esck); history.forward(); }
-		function esck(e) { if (e.key === 'Escape') stay(); }
-		document.addEventListener('keydown', esck);
-		bg.addEventListener('click', function (e) {
-			var b = e.target.closest('[data-leave]');
-			if (e.target === bg || (b && b.dataset.leave === 'stay')) { stay(); return; }
-			if (b) {
-				try { window.close(); } catch (x) {}
-				setTimeout(function () { // the phone did not let the page close itself: one more Back does it
-					$('.cbv-leave-p', bg).textContent = 'Press your phone’s Back button once more and Chabad Stats closes.';
-					b.remove();
-				}, 400);
-			}
-		});
-		setTimeout(function () { var s = $('[data-leave="stay"]', bg); if (s) s.focus(); }, 0);
+		var d = document.createElement('div'); d.className = 'cbv-leave'; d.setAttribute('role', 'status');
+		d.textContent = 'Click back again to exit';
+		document.body.appendChild(d);
+		setTimeout(function () { if (d.isConnected) { d.remove(); history.forward(); } }, 3000);
 	}
 	render();
 	syncQuery();

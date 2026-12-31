@@ -199,19 +199,24 @@ function cbv_push_r_test( WP_REST_Request $q ) {
 	return cbv_push_wake( $id ) ? array( 'ok' => 1 ) : new WP_Error( 'cbv', 'The push service did not accept it. Turn notifications off and on again.', array( 'status' => 502 ) );
 }
 
-/* ---------- a new visit ---------- */
+/* ---------- a new visit ----------
+   An ordinary visit is told only once the collector sees at least 5 seconds of recording with signs of a person (told = 1). Labelled
+   visitors with "tell me when back" are told at once; so is everyone when replays are switched off, as there is nothing to judge by. */
 add_action( 'cbv_new_visit', function ( $r, $lid ) {
+	if ( cbv_opt( 'replay' ) && ( ! $lid || empty( cbv_labels()['l'][ $lid ]['a'] ) ) ) return;
+	cbv_push_visit( $r, $lid, ...cbv_where( $r['ip'] ) );
+}, 10, 2 );
+function cbv_push_visit( $r, $lid, $cc, $rg, $ct ) {
 	if ( ! cbv_push_ready() || ! cbv_push_subs() ) return;
 	$L = cbv_labels()['l'];
 	if ( $lid && ! empty( $L[ $lid ]['h'] ) ) return; // hidden visitors (our own visits)
 	$alert = $lid && ! empty( $L[ $lid ]['a'] );
-	if ( ! $alert ) { // at most 10 a minute for ordinary visits
-		$k = 'cbv_pn_' . floor( time() / 60 ); $n = (int) get_transient( $k );
+	if ( ! $alert ) {
+		if ( cbv_push_skip_place( $cc, $ct ) || cbv_push_skip_net( $r['isp'] ) ) return;
+		$k = 'cbv_pn_' . floor( time() / 60 ); $n = (int) get_transient( $k ); // at most 10 a minute for ordinary visits
 		if ( $n >= 10 ) return;
 		set_transient( $k, $n + 1, 120 );
 	}
-	list( $cc, $rg, $ct ) = cbv_where( $r['ip'] );
-	if ( ! $alert && cbv_push_skip_place( $cc, $ct ) ) return;
 	$place = implode( ', ', array_filter( array( $ct, preg_replace( '/^[A-Z]{2}-/', '', $rg ), 'US' === $cc ? '' : $cc ) ) );
 	$ref   = preg_replace( '/^www\./', '', (string) parse_url( (string) ( $r['ref'] ?? '' ), PHP_URL_HOST ) );
 	$own   = preg_replace( '/^www\./', '', cbv_sites_base()[ $r['site'] ]['host'] );
@@ -220,4 +225,33 @@ add_action( 'cbv_new_visit', function ( $r, $lid ) {
 	$body  = implode( ' · ', array_filter( array( $place, $r['md'] ?: trim( preg_replace( '/\s[\d.]+$/', '', (string) $r['br'] ) . ( $r['os'] ? ' / ' . $r['os'] : '' ) ), $r['isp'], $ref && $ref !== $own ? 'from ' . $ref : '' ) ) );
 	$url   = CBV_URL . '/#/visitor?s=' . rawurlencode( $r['site'] ) . '&sid=' . rawurlencode( $r['sess'] ) . '&vid=' . rawurlencode( $r['vid'] ) . '&v=' . rawurlencode( $r['visit'] );
 	cbv_push_notify( $alert, $title, mb_substr( $body, 0, 160 ), $url, 'v-' . substr( $r['visit'], 0, 13 ), array( 'site' => $r['site'], 'place' => $place, 'of' => $of ) );
-}, 10, 2 );
+}
+/** Cloud computers are bots. Cloudflare, Fastly and Akamai are NOT here: iPhones with Private Relay come through them. */
+function cbv_push_skip_net( $isp ) { return (bool) preg_match( '/tencent|huawei|alibaba|google(?!.*fiber)|amazon|microsoft|digitalocean|hetzner|linode|vultr|oracle|contabo|bytedance/i', (string) $isp ); }
+/** One visit the collector found real (told = 1): make its notification, once. */
+function cbv_push_real( $visit ) {
+	global $wpdb;
+	$s = cbv_own_t()['sess']; $h = cbv_own_t()['hit']; $v = cbv_t()['v'];
+	$x = $wpdb->get_row( $wpdb->prepare( "SELECT v.*, s.cc, s.rg, s.ct FROM $s s JOIN $v v ON v.visit = s.visit WHERE s.visit = %s AND s.told = 1", $visit ), ARRAY_A );
+	if ( ! $x ) return false; // done already, or its IP and device are not stored yet: the tick tries again
+	if ( 1 !== $wpdb->query( $wpdb->prepare( "UPDATE $s SET told = 2 WHERE visit = %s AND told = 1", $visit ) ) ) return false;
+	$p   = $wpdb->get_row( $wpdb->prepare( "SELECT path, rd FROM $h WHERE visit = %s AND type = 1 ORDER BY t ASC, id ASC LIMIT 1", $visit ), ARRAY_A );
+	$r   = array( 'site' => $x['site'], 'sess' => $x['sess'], 'visit' => $visit, 'vid' => $x['vid'], 'ip' => $x['ip'], 'isp' => $x['isp'], 'br' => $x['browser'], 'os' => $x['os'], 'md' => $x['model'],
+		'page' => (string) ( $p['path'] ?? '' ), 'ref' => empty( $p['rd'] ) ? '' : 'https://' . $p['rd'] . '/' );
+	$idx = cbv_label_index(); $lid = '';
+	foreach ( array( 'v:' . $r['vid'], cbv_ipsig( $r['ip'], $r['md'], $r['br'] ) ) as $k ) if ( isset( $idx[ $k ] ) ) { $lid = $idx[ $k ]; break; }
+	if ( $lid && ! empty( cbv_labels()['l'][ $lid ]['a'] ) ) return true; // was told when the visit began
+	cbv_push_visit( $r, $lid, $x['cc'], $x['rg'], $x['ct'] );
+	return true;
+}
+add_action( 'rest_api_init', function () {
+	register_rest_route( 'cbv/v1', '/real', array( 'methods' => 'POST', 'permission_callback' => '__return_true', 'callback' => function () { // the tracker, with the key the collector gave it
+		$b = cbv_body(); $v = cbv_uuid( $b['v'] ?? '' ); $sec = (string) get_option( 'cbv_own_secret' );
+		if ( ! $v || ! $sec || ! is_string( $b['k'] ?? null ) || ! hash_equals( hash_hmac( 'sha256', 'real' . $v, $sec ), $b['k'] ) ) return cbv_cors( new WP_REST_Response( array( 'ok' => 0 ), 403 ) );
+		return cbv_cors( new WP_REST_Response( array( 'ok' => (int) cbv_push_real( $v ) ), 200 ) );
+	} ) );
+} );
+add_action( 'cbv_alert_tick', function () { // any the tracker could not hand over
+	global $wpdb;
+	foreach ( $wpdb->get_col( $wpdb->prepare( 'SELECT visit FROM ' . cbv_own_t()['sess'] . ' WHERE told = 1 AND t0 > %d LIMIT 50', ( time() - 2 * HOUR_IN_SECONDS ) * 1000 ) ) as $v ) cbv_push_real( $v );
+}, 20 );

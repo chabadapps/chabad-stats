@@ -43,6 +43,7 @@ function cbv_b64u( $s ) { return rtrim( strtr( base64_encode( $s ), '+/', '-_' )
 function cbv_uuid_of( $s ) { $h = md5( $s ); return substr( $h, 0, 8 ) . '-' . substr( $h, 8, 4 ) . '-5' . substr( $h, 13, 3 ) . '-a' . substr( $h, 17, 3 ) . '-' . substr( $h, 20, 12 ); }
 /** The visit's key: given out with a page view, needed to add to that visit's recording. */
 function cbv_key_make( $secret, $site, $visit ) { $p = cbv_b64u( json_encode( array( 'v' => $visit, 's' => $site, 't' => time() ) ) ); return $p . '.' . cbv_b64u( hash_hmac( 'sha256', $p, $secret, true ) ); }
+function cbv_real_key( $secret, $visit ) { return hash_hmac( 'sha256', 'real' . $visit, $secret ); }
 function cbv_key_read( $secret, $key ) {
 	$x = explode( '.', (string) $key );
 	if ( 2 !== count( $x ) || ! hash_equals( cbv_b64u( hash_hmac( 'sha256', $x[0], $secret, true ) ), $x[1] ) ) return null;
@@ -76,7 +77,8 @@ function cbv_collect_record( $site, $b, $pl, $secret, $opt ) {
 	$row = $wpdb->get_row( $wpdb->prepare( "SELECT rp_t0, rp_bytes FROM {$t['sess']} WHERE visit = %s", $visit ), ARRAY_A );
 	if ( ! $row ) return array( array( 'ok' => 0 ), 409 );
 	if ( (int) $row['rp_bytes'] > 30 * 1024 * 1024 ) return array( array( 'ok' => 1, 'full' => 1 ), 200 );
-	$t0 = PHP_INT_MAX; $t1 = 0;
+	$t0 = PHP_INT_MAX; $t1 = 0; $acts = 0;
+	foreach ( $ev as $e ) if ( 3 === ( $e['type'] ?? 0 ) && in_array( $e['data']['source'] ?? 0, array( 1, 2, 3, 5, 6, 12 ), true ) ) $acts++; // mouse, tap, scroll, typing, finger, drag
 	foreach ( $ev as $e ) { $ts = (int) ( $e['timestamp'] ?? 0 ); if ( $ts > 1e12 ) { $t0 = min( $t0, $ts ); $t1 = max( $t1, $ts ); } }
 	if ( ! $t1 ) return array( array( 'ok' => 1 ), 200 );
 	$dir = CBV_DATA . '/replays/' . $site . '/' . gmdate( 'Y-m', (int) ( $now / 1000 ) );
@@ -85,7 +87,13 @@ function cbv_collect_record( $site, $b, $pl, $secret, $opt ) {
 	if ( false === @file_put_contents( "$dir/$visit.jsonl.gz", $gz, FILE_APPEND | LOCK_EX ) ) return array( array( 'ok' => 0 ), 500 );
 	$from = min( (int) $row['rp_t0'] ?: $t0, $t0 );
 	$wpdb->query( $wpdb->prepare( "UPDATE {$t['sess']} SET rp_t0 = %d, rp_ms = GREATEST(rp_ms, %d), rp_bytes = rp_bytes + %d WHERE visit = %s", $from, max( 0, $t1 - $from ), strlen( $gz ), $visit ) );
-	return array( array( 'ok' => 1 ), 200 );
+	/* A real visit: at least 5 seconds of recording with signs of a person. Bots that stay longer make one scroll at most and leave.
+	   The answer then carries a key, and the tracker asks WordPress to make the notification (cbv_push_real in push.php). */
+	if ( $acts ) $wpdb->query( $wpdb->prepare( "UPDATE {$t['sess']} SET rp_acts = rp_acts + %d WHERE visit = %s", $acts, $visit ) );
+	$rule = 'rp_ms >= 5000 AND ( rp_acts >= 2 OR views >= 2 OR ( rp_acts >= 1 AND rp_ms >= 30000 ) )';
+	$wpdb->query( $wpdb->prepare( "UPDATE {$t['sess']} SET person = 1 WHERE visit = %s AND person = 0 AND $rule", $visit ) );
+	$new = $wpdb->query( $wpdb->prepare( "UPDATE {$t['sess']} SET told = 1 WHERE visit = %s AND told = 0 AND $rule", $visit ) );
+	return array( array( 'ok' => 1 ) + ( 1 === $new ? array( 'real' => array( 'v' => $visit, 'k' => cbv_real_key( $secret, $visit ) ) ) : array() ), 200 );
 }
 
 /* ---------- page view / event ---------- */
@@ -117,6 +125,7 @@ function cbv_collect_send( $site, $b, $pl, $secret, $opt, $ip, $ua ) {
 		ON DUPLICATE KEY UPDATE t1 = VALUES(t1), views = views + VALUES(views)", $visit, $site, $sess, $vid, $now, $now, $view, $br, $os, $dv, $screen, $lang, $cc, $rg, $ct, $ip ) );
 	$ok2 = $wpdb->query( $wpdb->prepare( "INSERT INTO {$t['hit']} (site, sess, visit, t, type, path, query, title, rd, rp, rq, name, data) VALUES (%s,%s,%s,%d,%d,%s,%s,%s,%s,%s,%s,%s,%s)",
 		$site, $sess, $visit, $now, $view ? 1 : 2, $up, $uq, $title, $rd, $rp, $rq, $name, $data ) );
+	if ( ! $opt['replay'] ) $wpdb->query( $wpdb->prepare( "UPDATE {$t['sess']} SET person = 1 WHERE visit = %s AND person = 0", $visit ) ); // nothing is recorded, so nothing to judge by
 	if ( false === $ok || false === $ok2 ) return array( array( 'ok' => 0 ), 500 );
 	return array( array( 'ok' => 1, 'key' => cbv_key_make( $secret, $site, $visit ), 'sessionId' => $sess, 'visitId' => $visit,
 		'rec' => array( 'replay' => (int) $opt['replay'], 'heat' => (int) $opt['heat'], 'mask' => $opt['inputs'], 'block' => (string) $opt['block'] ) ), 200 );

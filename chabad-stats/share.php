@@ -139,6 +139,22 @@ h1 { margin: 0; font-size: 16px; font-weight: 600; color: #fff; }
 .rr-progress { background: #5f6368 !important; }
 .rr-progress__step { background: #8ab4f8 !important; }
 .rr-progress__handler { background: #f2b32c !important; }
+.rr-timeline { width: 94% !important; gap: 6px; }
+.rr-timeline__time { width: auto !important; min-width: 46px; font-variant-numeric: tabular-nums; }
+.rr-progress { touch-action: none; cursor: grab !important; -webkit-tap-highlight-color: transparent; }
+.rr-progress::after { content: ""; position: absolute; left: -10px; right: -10px; top: -20px; bottom: -20px; }
+.rr-progress.rpdrag { cursor: grabbing !important; }
+.rr-progress__handler { transition: box-shadow .15s; }
+.rr-progress.rpdrag .rr-progress__handler { box-shadow: 0 0 0 7px rgba(242,179,44,.3); }
+.rp5 { width: 38px; height: 38px; flex: 0 0 auto; padding: 0; margin: 0; border: 0; border-radius: 50%; background: rgba(255,255,255,.08); color: #e8eaed; display: grid; place-items: center; cursor: pointer; min-height: 0; box-shadow: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: background .15s, color .15s; }
+.rp5 svg { width: 23px; height: 23px; overflow: visible; }
+.rp5 path { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; transform-origin: 12px 12px; transition: transform .25s ease-out; }
+.rp5 text { font: 700 10.5px "Google Sans", Roboto, "Segoe UI", Arial, sans-serif; fill: currentColor; }
+@media (hover: hover) { .rp5:hover { background: rgba(255,255,255,.18); color: #fff; } }
+.rp5:active { background: #2e6fd0; color: #fff; }
+.rp5:active path { transform: rotate(35deg); transition-duration: .05s; }
+.rp5.bk:active path { transform: rotate(-35deg); }
+.rp5:focus-visible { outline: 2px solid #8ab4f8; outline-offset: 2px; }
 .switch label:before { background: #5f6368 !important; }
 .switch input[type=checkbox]:checked + label:before { background: #2e6fd0 !important; }
 @media (max-width: 700px) { .wrap { padding: 10px 6px 14px; } }
@@ -169,6 +185,60 @@ h1 { margin: 0; font-size: 16px; font-weight: 600; color: #fff; }
 		out.sort(function (x, y) { return x.timestamp - y.timestamp; });
 		return out;
 	}
+	/* drag the scrub bar, by finger or mouse */
+	function scrub(player, box) {
+		var bar = box.querySelector('.rr-progress');
+		if (!bar) return;
+		var step = bar.querySelector('.rr-progress__step'), dot = bar.querySelector('.rr-progress__handler');
+		var on = false, was = false, to = 0, total = 0, timer = 0;
+		function at(e) {
+			var r = bar.getBoundingClientRect(), f = r.width ? Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) : 0;
+			to = f * total; paint();
+		}
+		function paint() { var p = (total ? to / total * 100 : 0) + '%'; if (step) step.style.width = p; if (dot) dot.style.left = p; }
+		function show() { timer = 0; if (!on) return; try { player.goto(to, false); } catch (x) {} paint(); } // the picture follows the drag
+		function end(e) {
+			if (!on) return;
+			on = false; clearTimeout(timer); timer = 0; bar.classList.remove('rpdrag');
+			if (e.type === 'pointerup') at(e);
+			player.goto(to, was && to < total - 50); // goes on playing if it was playing
+		}
+		bar.addEventListener('pointerdown', function (e) {
+			if (e.button || on) return;
+			e.preventDefault();
+			var r = player.getReplayer(); total = player.getMetaData().totalTime;
+			was = r.service.state.matches('playing');
+			try { if (r.speedService.state.matches('skipping')) { r.nextUserInteractionEvent = null; r.speedService.send({ type: 'BACK_TO_NORMAL' }); } } catch (x) {}
+			on = true; bar.classList.add('rpdrag');
+			try { bar.setPointerCapture(e.pointerId); } catch (x) {}
+			player.pause(); at(e); show();
+		});
+		bar.addEventListener('pointermove', function (e) { if (!on) return; at(e); if (!timer) timer = setTimeout(show, 120); });
+		bar.addEventListener('pointerup', end);
+		bar.addEventListener('pointercancel', end);
+		bar.addEventListener('click', function (e) { e.stopImmediatePropagation(); e.preventDefault(); }, true);
+	}
+	/* back 5 / forward 5 seconds, one on each side of the times and the scrub bar */
+	function skip5(player, box) {
+		var line = box.querySelector('.rr-timeline');
+		if (!line) return;
+		function go(by) {
+			var r = player.getReplayer(), total = player.getMetaData().totalTime, now = Math.min(total, Math.max(0, r.getCurrentTime())), ended = now >= total - 50;
+			// in the middle of fast-forwarding over a quiet stretch: back to normal speed first, or the 5 seconds would fly by
+			try { if (r.speedService.state.matches('skipping')) { r.nextUserInteractionEvent = null; r.speedService.send({ type: 'BACK_TO_NORMAL' }); } } catch (x) {}
+			var to = Math.min(total, Math.max(0, now + by));
+			if (ended && by < 0) player.goto(to, true); else player.goto(to); // keeps playing, or stays paused, as it was
+		}
+		function btn(by, label, arc) {
+			var b = document.createElement('button');
+			b.type = 'button'; b.className = 'rp5' + (by < 0 ? ' bk' : ''); b.title = label; b.setAttribute('aria-label', label);
+			b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + arc + '"/><text x="12" y="15.7" text-anchor="middle">5</text></svg>';
+			b.addEventListener('click', function () { go(by); });
+			return b;
+		}
+		line.insertBefore(btn(-5000, 'Back 5 seconds', 'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5'), line.firstChild);
+		line.appendChild(btn(5000, 'Forward 5 seconds', 'M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8M21 3v5h-5'));
+	}
 	fetch(<?php echo wp_json_encode( $data ); ?>, { cache: 'no-store', credentials: 'omit' }).then(function (r) {
 		return r.json().then(function (j) { if (!r.ok) throw new Error(j && j.message || 'Error ' + r.status); return j; });
 	}).then(function (j) {
@@ -181,7 +251,8 @@ h1 { margin: 0; font-size: 16px; font-weight: 600; color: #fff; }
 			var W = Math.min(stage.clientWidth || window.innerWidth - 12, 1280), maxH = Math.max(220, window.innerHeight - 190);
 			var H = Math.min(maxH, Math.round(W * rh / rw));
 			stage.innerHTML = '';
-			new Cls({ target: stage, props: { events: ev, width: W, height: H, autoPlay: true, skipInactive: true, speedOption: [1, 2, 4, 8], showController: true, mouseTail: false, UNSAFE_replayCanvas: false } });
+			var player = new Cls({ target: stage, props: { events: ev, width: W, height: H, autoPlay: true, skipInactive: true, speedOption: [1, 2, 4, 8], showController: true, mouseTail: false, UNSAFE_replayCanvas: false } });
+			skip5(player, stage); scrub(player, stage);
 		}
 		start();
 	}).catch(function (e) { fail('Could not load the recording (' + (e.message || e) + ').'); });

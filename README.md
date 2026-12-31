@@ -13,7 +13,8 @@ Chabad institutions with a website of any kind. You can track several sites in o
 ## What it does
 
 - **Every visit:** pages, time, city, device and internet provider.
-- **Recordings** of visits you can watch and share by link. What people type is hidden unless you change that.
+- **Real visits apart from the rest.** Likely bots and visits under 5 seconds are on their own list, each with the reason. Summary counts only real ones, with one box for everyone.
+- **Recordings** of visits you can watch and share by link. Drag the bar, or go 5 seconds back or forward. What people type is hidden unless you change that.
 - **Heatmaps** of where people click and how far they scroll.
 - **Where visitors came from:** search, social, ads, email, AI chatbots and other websites.
 - **All your sites in one list.** A visitor who goes from one to another shows as one visit.

@@ -369,6 +369,22 @@ button.cbv-badge { border: 0; cursor: pointer; font: inherit; font-size: 12px; }
 .cbv .leaflet-container a { color: #0078a8; }
 .cbv-rp .rr-timeline__time { color: #e8eaed !important; }
 .cbv-rp .rr-controller__btns button svg { fill: #e8eaed; }
+.cbv-rp .rr-timeline { width: 94% !important; gap: 6px; }
+.cbv-rp .rr-timeline__time { width: auto !important; min-width: 46px; font-variant-numeric: tabular-nums; }
+.cbv-rp .rr-progress { touch-action: none; cursor: grab !important; -webkit-tap-highlight-color: transparent; }
+.cbv-rp .rr-progress::after { content: ""; position: absolute; left: -10px; right: -10px; top: -20px; bottom: -20px; }
+.cbv-rp .rr-progress.rpdrag { cursor: grabbing !important; }
+.cbv-rp .rr-progress__handler { transition: box-shadow .15s; }
+.cbv-rp .rr-progress.rpdrag .rr-progress__handler { box-shadow: 0 0 0 7px rgba(242,179,44,.3); }
+.cbv-rp .rp5 { width: 38px; height: 38px; flex: 0 0 auto; padding: 0; margin: 0; border: 0; border-radius: 50%; background: rgba(255,255,255,.08); color: #e8eaed; display: grid; place-items: center; cursor: pointer; min-height: 0; box-shadow: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: background .15s, color .15s; }
+.cbv-rp .rp5 svg { width: 23px; height: 23px; overflow: visible; }
+.cbv-rp .rp5 path { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; transform-origin: 12px 12px; transition: transform .25s ease-out; }
+.cbv-rp .rp5 text { font: 700 10.5px "Google Sans", Roboto, "Segoe UI", Arial, sans-serif; fill: currentColor; }
+@media (hover: hover) { .cbv-rp .rp5:hover { background: rgba(255,255,255,.18); color: #fff; } }
+.cbv-rp .rp5:active { background: #2e6fd0; color: #fff; }
+.cbv-rp .rp5:active path { transform: rotate(35deg); transition-duration: .05s; }
+.cbv-rp .rp5.bk:active path { transform: rotate(-35deg); }
+.cbv-rp .rp5:focus-visible { outline: 2px solid #8ab4f8; outline-offset: 2px; }
 .cbv-rp .switch label:before { background: #5f6368 !important; }
 .cbv-rp .switch input[type=checkbox]:checked + label:before { background: #2e6fd0 !important; }
 
@@ -684,8 +700,5 @@ button.cbv-badge { border: 0; cursor: pointer; font: inherit; font-size: 12px; }
 .cbv-ptr.spin i::after { display: none; }
 @keyframes cbvptr { from { transform: translate(-50%,18px) rotate(0deg); } to { transform: translate(-50%,18px) rotate(360deg); } }
 
-.cbv-leave .cbv-dlg { max-width: 360px; padding: 22px 22px 18px; }
-.cbv-leave .cbv-dlg h3 { margin-bottom: 8px; }
-.cbv-leave-p { margin: 0; color: var(--mut); font-size: 14px; line-height: 1.5; }
-.cbv-leave .acts { margin-top: 20px; }
-.cbv-leave .cbv-btn { height: 38px; padding: 0 16px; font-size: 14px; border-radius: 6px; }
+/* "Click back again to exit" when Back would close the installed app */
+.cbv-leave { position: fixed; left: 50%; bottom: calc(28px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 100000; width: auto; padding: 11px 20px; border-radius: 22px; background: #2b2b2f; color: #fff; font-size: 14px; line-height: 1.4; white-space: nowrap; box-shadow: 0 6px 20px rgba(0,0,0,.22); pointer-events: none; }

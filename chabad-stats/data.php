@@ -47,6 +47,20 @@ function cbv_x( $r ) {
 }
 
 /**
+ * Why a visit is not in Visitor Activity ('' = it is): that list shows what the notifications tell about (cbv_push_visit), the rest is on
+ * its own screen, Recent Activity > Other Visits. The reports count both.
+ */
+function cbv_other_why( $v ) {
+	if ( '' !== $v['lb'] ) return ''; // a visitor you named
+	foreach ( $v['e'] as $e ) if ( preg_match( '/^(form|donat)/i', (string) $e[1] ) ) return ''; // sent a form or gave
+	if ( cbv_push_skip_place( $v['cc'], $v['ct'] ) ) return 'place';
+	if ( cbv_push_skip_net( $v['x']['isp'] ?? '' ) ) return 'cloud';
+	if ( $v['pn'] ) return '';
+	if ( $v['n'] >= 2 && $v['t1'] - $v['t0'] >= 5000 ) return ''; // read several pages, but the recording broke off or was blocked
+	return $v['rp'] <= 0 ? 'norec' : ( $v['rp'] < 5000 ? 'short' : 'still' );
+}
+
+/**
  * All visits on the given sites between two moments (ms). Newest first.
  */
 function cbv_visits( array $sites, $from_ms, $to_ms ) {
@@ -68,7 +82,7 @@ function cbv_visits( array $sites, $from_ms, $to_ms ) {
 			if ( ! isset( $visits[ $vk ] ) ) {
 				$ss = $day['ss'][ $e[1] ] ?? array( '', '', '', '', '', '', '', '' );
 				$visits[ $vk ] = array( 'id' => $vk, 's' => $site, 'sid' => $e[1], 't0' => $e[0], 't1' => $e[0], 'n' => 0, 'p' => array(), 'e' => array(), 'r' => null,
-					'b' => $ss[0], 'os' => $ss[1], 'dv' => $ss[2], 'sc' => $ss[3], 'lg' => $ss[4], 'cc' => $ss[5], 'rg' => $ss[6], 'ct' => $ss[7], 'rp' => 0 );
+					'b' => $ss[0], 'os' => $ss[1], 'dv' => $ss[2], 'sc' => $ss[3], 'lg' => $ss[4], 'cc' => $ss[5], 'rg' => $ss[6], 'ct' => $ss[7], 'rp' => 0, 'pn' => 0 );
 			}
 			$v = &$visits[ $vk ];
 			if ( '' === $v['b'] && isset( $day['ss'][ $e[1] ] ) ) {
@@ -85,6 +99,7 @@ function cbv_visits( array $sites, $from_ms, $to_ms ) {
 			} else {
 				$v['e'][] = array( $e[0], $e[10], $e[4] );
 			}
+			if ( isset( $day['pn'][ $vk ] ) ) $v['pn'] = 1;
 			if ( isset( $day['rp'][ $vk ] ) ) $v['rp'] = max( $v['rp'], $day['rp'][ $vk ] );
 			unset( $v );
 		}
@@ -136,6 +151,7 @@ function cbv_visits( array $sites, $from_ms, $to_ms ) {
 		$v['nw'] = $first >= (int) ( $v['t0'] / 1000 ) - 5 ? 1 : 0;
 		$v['lb'] = '';
 		foreach ( cbv_visit_keys( $v ) as $key ) if ( isset( $lidx[ $key ] ) ) { $v['lb'] = $lidx[ $key ]; break; }
+		$v['wy'] = cbv_other_why( $v );
 	}
 	unset( $v );
 

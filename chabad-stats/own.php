@@ -66,20 +66,33 @@ function cbv_own_install() {
   visit char(36) NOT NULL, site varchar(8) NOT NULL, sess char(36) NOT NULL, vid varchar(40) NOT NULL DEFAULT '', t0 bigint NOT NULL, t1 bigint NOT NULL, views int NOT NULL DEFAULT 0,
   browser varchar(30) NOT NULL DEFAULT '', os varchar(30) NOT NULL DEFAULT '', device varchar(10) NOT NULL DEFAULT '', screen varchar(12) NOT NULL DEFAULT '', lang varchar(12) NOT NULL DEFAULT '',
   cc char(2) NOT NULL DEFAULT '', rg varchar(10) NOT NULL DEFAULT '', ct varchar(80) NOT NULL DEFAULT '', ip varchar(45) NOT NULL DEFAULT '',
-  rp_t0 bigint NOT NULL DEFAULT 0, rp_ms int NOT NULL DEFAULT 0, rp_bytes int NOT NULL DEFAULT 0, PRIMARY KEY (visit), KEY site_t0 (site, t0), KEY sess (sess) ) $c" );
+  rp_t0 bigint NOT NULL DEFAULT 0, rp_ms int NOT NULL DEFAULT 0, rp_bytes int NOT NULL DEFAULT 0, rp_acts int NOT NULL DEFAULT 0, told tinyint NOT NULL DEFAULT 0, person tinyint NOT NULL DEFAULT 0, PRIMARY KEY (visit), KEY site_t0 (site, t0), KEY sess (sess) ) $c" );
 	$wpdb->query( "CREATE TABLE IF NOT EXISTS {$t['heat']} (
   id bigint unsigned NOT NULL AUTO_INCREMENT, site varchar(8) NOT NULL, visit char(36) NOT NULL, t bigint NOT NULL, kind tinyint NOT NULL, path varchar(500) NOT NULL DEFAULT '',
   x int NOT NULL DEFAULT 0, y int NOT NULL DEFAULT 0, px int NOT NULL DEFAULT 0, py int NOT NULL DEFAULT 0, pw int NOT NULL DEFAULT 0, ph int NOT NULL DEFAULT 0, vw int NOT NULL DEFAULT 0, vh int NOT NULL DEFAULT 0, pct tinyint unsigned NOT NULL DEFAULT 0,
   PRIMARY KEY (id), KEY site_path_t (site, path(120), t) ) $c" );
+	cbv_own_upgrade();
 	if ( ! get_option( 'cbv_own_secret' ) ) update_option( 'cbv_own_secret', wp_generate_password( 48, false, false ), true );
 }
 
-/** One site-day from our own tables: { f, ev: [[ms, sess, visit, type, path, query, title, refDomain, refPath, refQuery, name], …], ss: {sess: [browser, os, device, screen, lang, cc, rg, ct]}, rp: {visit: ms} } */
+/** 3.0.0: signs of a person, for telling real visits from bots. rp_acts = moves, taps and scrolls recorded; person = 1 a real visit;
+ *  told = its notification: 0 not yet, 1 to be made, 2 done. */
+function cbv_own_upgrade() {
+	global $wpdb;
+	$t = cbv_own_t()['sess'];
+	if ( $wpdb->get_results( "SHOW COLUMNS FROM $t LIKE 'person'" ) ) return;
+	$wpdb->query( "ALTER TABLE $t ADD COLUMN rp_acts int NOT NULL DEFAULT 0, ADD COLUMN told tinyint NOT NULL DEFAULT 0, ADD COLUMN person tinyint NOT NULL DEFAULT 0" );
+	// visits from before: 5 seconds of recording is enough; one whose recording is gone, or was never made, gets the benefit of the doubt
+	$wpdb->query( $wpdb->prepare( "UPDATE $t SET told = 2, person = IF( rp_ms >= 5000 OR t1 < %d OR 1 = %d, 1, 0 )", ( time() - (int) cbv_opt( 'keep' ) * DAY_IN_SECONDS ) * 1000, cbv_opt( 'replay' ) ? 0 : 1 ) );
+	cbv_days_flush();
+}
+
+/** One site-day from our own tables: { f, ev: [[ms, sess, visit, type, path, query, title, refDomain, refPath, refQuery, name], …], ss: {sess: [browser, os, device, screen, lang, cc, rg, ct]}, rp: {visit: ms}, pn: {visit: 1 = a real visit} } */
 function cbv_own_day( $site, $ymd ) {
 	global $wpdb;
 	$t = cbv_own_t();
 	list( $a, $b ) = cbv_day_ms( $ymd );
-	$d = array( 'f' => time(), 'ev' => array(), 'ss' => array(), 'rp' => array() );
+	$d = array( 'f' => time(), 'ev' => array(), 'ss' => array(), 'rp' => array(), 'pn' => array() );
 	$visits = array();
 	foreach ( $wpdb->get_results( $wpdb->prepare( "SELECT t, sess, visit, type, path, query, title, rd, rp, rq, name FROM {$t['hit']} WHERE site = %s AND t >= %d AND t < %d ORDER BY t ASC, id ASC", $site, $a, $b ), ARRAY_N ) as $r ) {
 		$r[0] = (int) $r[0]; $r[3] = (int) $r[3];
@@ -88,9 +101,10 @@ function cbv_own_day( $site, $ymd ) {
 	}
 	foreach ( array_chunk( array_keys( $visits ), 400 ) as $ch ) {
 		$in = implode( ',', array_fill( 0, count( $ch ), '%s' ) );
-		foreach ( $wpdb->get_results( $wpdb->prepare( "SELECT visit, sess, browser, os, device, screen, lang, cc, rg, ct, rp_ms FROM {$t['sess']} WHERE visit IN ($in)", $ch ), ARRAY_A ) as $s ) {
+		foreach ( $wpdb->get_results( $wpdb->prepare( "SELECT visit, sess, browser, os, device, screen, lang, cc, rg, ct, rp_ms, person FROM {$t['sess']} WHERE visit IN ($in)", $ch ), ARRAY_A ) as $s ) {
 			$d['ss'][ $s['sess'] ] = array( $s['browser'], $s['os'], $s['device'], $s['screen'], $s['lang'], $s['cc'], $s['rg'], $s['ct'] );
 			if ( (int) $s['rp_ms'] > 0 ) $d['rp'][ $s['visit'] ] = (int) $s['rp_ms'];
+			if ( (int) $s['person'] ) $d['pn'][ $s['visit'] ] = 1;
 		}
 	}
 	return $d;

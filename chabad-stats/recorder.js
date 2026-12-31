@@ -22,7 +22,8 @@
 		if (!k || !events.length) return;
 		var body = JSON.stringify({ type: kind, key: k, payload: { website: site, events: events, timestamp: stamp() } });
 		try {
-			fetch(conf.ep('record'), { method: 'POST', body: body, keepalive: !!leaving && size(body) < 60000, credentials: 'omit', headers: { 'Content-Type': 'text/plain' } }).catch(function () {});
+			fetch(conf.ep('record'), { method: 'POST', body: body, keepalive: !!leaving && size(body) < 60000, credentials: 'omit', headers: { 'Content-Type': 'text/plain' } })
+				.then(function (x) { return x.json(); }).then(function (j) { if (j && j.real && conf.real) conf.real(j.real); }).catch(function () {});
 		} catch (e) {}
 	}
 
