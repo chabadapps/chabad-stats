@@ -105,7 +105,7 @@ Say in your privacy policy that visits are recorded. Suggested wording is in **S
 
 The same Chabad Stats, on its own. It answers at its own address (like `stats.yoursite.org`) and brings its own sign-in, settings and timer. The websites you track can be of any kind.
 
-**What it needs:** PHP 8.0+ with `mysqli`, `openssl`, `curl`, `mbstring`, `zlib`, `zip` and `json` (the installer checks); one **empty MySQL 5.7+ or MariaDB 10.3+ database** and a user with all rights on it; an address of its own with **HTTPS**; about 1 GB of free space. Oracle's free server works too if it has these. Apache and LiteSpeed use the `.htaccess` in the zip; for nginx use `nginx.conf.example`. It can't live in a folder like `yoursite.org/stats/`.
+**What it needs:** PHP 8.0+ with `mysqli`, `openssl`, `curl`, `mbstring`, `zlib`, `zip` and `json` (the installer checks); one **empty MySQL 5.7+ or MariaDB 10.3+ database** and a user with all rights on it; an address of its own with **HTTPS**; about 1 GB of free space. Oracle's free server works too if it has these ([two things to do there first](#on-a-free-oracle-server)). Apache and LiteSpeed use the `.htaccess` in the zip; for nginx use `nginx.conf.example`. It can't live in a folder like `yoursite.org/stats/`.
 
 1. **Make the address.** In the hosting panel add a subdomain, e.g. `stats.yoursite.org`, with its own **new, empty** document root folder (Plesk: Websites & Domains → Add Subdomain; cPanel: Domains → Create A New Domain). Turn on HTTPS. Most hosting panels add the DNS record and offer a free Let's Encrypt certificate (Plesk: SSL/TLS Certificates; cPanel: SSL/TLS Status). If your DNS is somewhere else, such as where you bought the domain, add a record for `stats` there, the same as the website's.
 2. **Make the database.** Plesk: Databases → Add Database; cPanel: MySQL Databases. Note the database name, user and password.
@@ -176,6 +176,30 @@ These are the things that most often get in the way.
 ## Taking it off (WordPress)
 
 Deactivate the plugin: recording stops and everything is kept. To delete the records too, tick **Delete everything recorded if this plugin is ever deleted** in Setup, save, and then delete the plugin.
+
+## On a free Oracle server
+
+A new Oracle Cloud server needs two things that other hosting usually has already.
+
+**1. Open it to visitors.** A new server is closed to the internet, except for signing in to it (SSH). So the app can be installed correctly and its address still doesn't open. There are two locks, and both have to be opened for ports 80 and 443:
+
+- **At Oracle:** Networking → Virtual cloud networks → your network → your subnet → its **security list** → **Add ingress rules**. Source `0.0.0.0/0`, protocol TCP, destination ports `80,443`.
+- **On the server itself.** Ubuntu from Oracle blocks these ports too:
+  ```bash
+  sudo iptables -I INPUT 1 -p tcp -m multiport --dports 80,443 -j ACCEPT
+  sudo netfilter-persistent save
+  ```
+  On Oracle Linux:
+  ```bash
+  sudo firewall-cmd --permanent --add-service=http --add-service=https
+  sudo firewall-cmd --reload
+  ```
+
+Don't remove the rule for port 22, or you lock yourself out, and never open the database port (3306). Then point `stats.yoursite.org` at the server's public IP address with an A record where your DNS is, turn on HTTPS, and open the address from a phone that is not on your Wi-Fi.
+
+If the DNS is at Cloudflare, set **SSL/TLS** there to **Full (strict)** once the server has its own certificate. "Flexible" can make the page reload forever.
+
+**2. Email can't go out the usual way.** Oracle blocks port 25, which servers use to send email by themselves ([Oracle's notice](https://docs.oracle.com/en-us/iaas/releasenotes/changes/f7e95770-9844-43db-916c-6ccbaf2cfe24/index.htm)). This matters for the weekly report, alerts and password resets. Use a mail service instead: SMTP2GO (`mail.smtp2go.com`, port 2525) or Amazon SES (port 587). Without WordPress, fill it in under **Email**. With WordPress, use an SMTP plugin.
 
 ## Tips for Claude (or another AI)
 
