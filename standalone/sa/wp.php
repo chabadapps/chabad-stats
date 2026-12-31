@@ -479,6 +479,12 @@ function wp_trim_words( $text, $n = 55, $more = '…' ) {
 }
 function untrailingslashit( $s ) { return rtrim( (string) $s, '/\\' ); }
 function trailingslashit( $s ) { return untrailingslashit( $s ) . '/'; }
+function size_format( $b, $d = 0 ) { $b = (float) $b; foreach ( array( 'TB' => 1024 ** 4, 'GB' => 1024 ** 3, 'MB' => 1024 ** 2, 'KB' => 1024 ) as $u => $n ) if ( $b >= $n ) return number_format( $b / $n, (int) $d ) . ' ' . $u; return number_format( $b ) . ' B'; }
+function human_time_diff( $a, $b = 0 ) {
+	$s = abs( ( $b ?: time() ) - $a );
+	foreach ( array( 'year' => 31536000, 'month' => 2592000, 'week' => 604800, 'day' => 86400, 'hour' => 3600, 'min' => 60 ) as $u => $n ) if ( $s >= $n ) { $x = (int) round( $s / $n ); return $x . ' ' . $u . ( 1 === $x ? '' : 's' ); }
+	return max( 1, (int) $s ) . ' second' . ( 1 === max( 1, (int) $s ) ? '' : 's' );
+}
 function number_format_i18n( $n, $d = 0 ) { return number_format( (float) $n, (int) $d ); }
 function absint( $n ) { return abs( (int) $n ); }
 function wp_parse_url( $url, $component = -1 ) { return parse_url( (string) $url, $component ); }
@@ -938,14 +944,12 @@ function wp_remote_request( $url, $args = array() ) {
 	if ( $fp ) {
 		fclose( $fp );
 		$e = false === $raw ? curl_error( $ch ) : ''; $code = (int) curl_getinfo( $ch, CURLINFO_RESPONSE_CODE );
-		curl_close( $ch );
 		return $e ? new WP_Error( 'http_request_failed', $e ) : array( 'headers' => array(), 'body' => '', 'response' => array( 'code' => $code, 'message' => '' ), 'cookies' => array(), 'filename' => $a['filename'] );
 	}
-	if ( ! $a['blocking'] ) { curl_close( $ch ); return array( 'headers' => array(), 'body' => '', 'response' => array( 'code' => false, 'message' => false ), 'cookies' => array() ); }
-	if ( false === $raw ) { $e = curl_error( $ch ); curl_close( $ch ); return new WP_Error( 'http_request_failed', $e ? $e : 'The request failed.' ); }
+	if ( ! $a['blocking'] ) { return array( 'headers' => array(), 'body' => '', 'response' => array( 'code' => false, 'message' => false ), 'cookies' => array() ); }
+	if ( false === $raw ) { $e = curl_error( $ch ); return new WP_Error( 'http_request_failed', $e ? $e : 'The request failed.' ); }
 	$code = (int) curl_getinfo( $ch, CURLINFO_RESPONSE_CODE );
 	$hs   = (int) curl_getinfo( $ch, CURLINFO_HEADER_SIZE );
-	curl_close( $ch );
 	$head = substr( $raw, 0, $hs ); $resp = (string) substr( $raw, $hs );
 	$blocks = preg_split( "/\r?\n\r?\n/", trim( $head ) ); $last = end( $blocks );
 	$rh = array(); $msg = '';

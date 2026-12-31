@@ -14,13 +14,24 @@ function cbv_label_index() {
 	foreach ( cbv_labels()['l'] as $id => $x ) foreach ( (array) ( $x['k'] ?? array() ) as $k ) $idx[ $k ] = $id;
 	return $idx;
 }
+/** The label an address + device key points to: [certain, possible]. It is only possible: a house, an office or a phone company share an address. Certain in one case:
+ *  the key is in the label's 'ka', the addresses you named on purpose (a visit without a browser id was named, so its address was all there was), and this visit has none either.
+ *  'k' = keys saved with a name, 'sg' = addresses its known browsers came with later. When it fits two names, neither is said. */
+function cbv_label_by_address( $key, $vid = '' ) {
+	static $of = null, $M = array(), $A = array();
+	if ( '' === $key ) return array( '', '' );
+	$L = cbv_labels()['l'];
+	if ( $of !== $L ) { $of = $L; $M = $A = array(); foreach ( $L as $id => $l ) { foreach ( (array) ( $l['ka'] ?? array() ) as $k ) $A[ $k ] = $id; foreach ( array_merge( (array) ( $l['k'] ?? array() ), (array) ( $l['sg'] ?? array() ) ) as $k ) if ( 0 === strpos( $k, 'i:' ) ) $M[ $k ][ $id ] = 1; } }
+	if ( ! $vid && isset( $A[ $key ] ) ) return array( (string) $A[ $key ], '' );
+	return array( '', 1 === count( $M[ $key ] ?? array() ) ? (string) array_key_first( $M[ $key ] ) : '' );
+}
 /** IP + device model + browser family (no version, so browser updates keep the match) */
 function cbv_ipsig( $ip, $model, $browser ) { return $ip ? 'i:' . $ip . '|' . $model . '|' . trim( preg_replace( '/\s[\d.]+$/', '', (string) $browser ) ) : ''; }
-/** Label keys of a visit, most stable first. */
-function cbv_visit_keys( $v ) {
+/** Label keys of a visit, most stable first. $all = false: without the address + device key, which several people can share (a house, an office, one kind of phone). */
+function cbv_visit_keys( $v, $all = true ) {
 	$k = array();
 	if ( ! empty( $v['x']['vid'] ) ) $k[] = 'v:' . $v['x']['vid'];
-	if ( ! empty( $v['x']['ip'] ) ) $k[] = cbv_ipsig( $v['x']['ip'], $v['x']['md'], $v['x']['br'] );
+	if ( $all && ! empty( $v['x']['ip'] ) ) $k[] = cbv_ipsig( $v['x']['ip'], $v['x']['md'], $v['x']['br'] );
 	$k[] = 's:' . $v['sid'];
 	return $k;
 }
@@ -62,10 +73,15 @@ function cbv_other_why( $v ) {
 
 /**
  * All visits on the given sites between two moments (ms). Newest first.
+ * A visit belongs to the moment it BEGAN and is always whole: one that passes midnight, or the end of the range, is counted once, with all
+ * its pages. $by = 'active': visits with any activity in the range (Live Visitors).
+ * $full: with journey steps, evidence and single pages (measure.php, intel.php).
  */
-function cbv_visits( array $sites, $from_ms, $to_ms ) {
+function cbv_visits( array $sites, $from_ms, $to_ms, $by = 'start', $full = false ) {
 	$all   = cbv_sites();
-	$days  = cbv_days_between( wp_date( 'Y-m-d', (int) ( $from_ms / 1000 ), cbv_tz() ), wp_date( 'Y-m-d', (int) ( ( $to_ms - 1 ) / 1000 ), cbv_tz() ) );
+	$lo    = max( cbv_day_ms( cbv_first_day() )[0], $from_ms - DAY_IN_SECONDS * 1000 ); // the day before and after: visits that began earlier or end later
+	$hi    = min( ( time() + 60 ) * 1000, $to_ms + DAY_IN_SECONDS * 1000 );
+	$days  = $hi > $lo ? cbv_days_between( wp_date( 'Y-m-d', (int) ( $lo / 1000 ), cbv_tz() ), wp_date( 'Y-m-d', (int) ( ( $hi - 1 ) / 1000 ), cbv_tz() ) ) : array();
 	$pairs = array();
 	foreach ( $sites as $s ) foreach ( $days as $d ) $pairs[] = array( $s, $d );
 	$data  = cbv_days( $pairs );
@@ -77,7 +93,6 @@ function cbv_visits( array $sites, $from_ms, $to_ms ) {
 		if ( ! $day ) continue;
 		$own  = preg_replace( '/^www\./', '', $all[ $site ]['host'] );
 		foreach ( $day['ev'] as $e ) {
-			if ( $e[0] < $from_ms || $e[0] >= $to_ms ) continue;
 			$vk = $e[2];
 			if ( ! isset( $visits[ $vk ] ) ) {
 				$ss = $day['ss'][ $e[1] ] ?? array( '', '', '', '', '', '', '', '' );
@@ -104,8 +119,19 @@ function cbv_visits( array $sites, $from_ms, $to_ms ) {
 			unset( $v );
 		}
 	}
-
-	$visits = array_filter( $visits, function ( $v ) { return $v['n'] > 0 || $v['e']; } );
+	// a visit's first page must decide the referrer: if an internal page came first, the outside referrer still counts
+	unset( $data );
+	$visits = array_filter( $visits, function ( $v ) use ( $from_ms, $to_ms, $by ) {
+		if ( ! $v['n'] && ! $v['e'] ) return false;
+		return $v['t0'] < $to_ms && ( 'active' === $by ? $v['t1'] >= $from_ms : $v['t0'] >= $from_ms );
+	} );
+	$rows = cbv_event_rows( $sites, $lo, $hi );
+	foreach ( $rows as $k => $L ) { // the link, file or form of each event
+		if ( ! isset( $visits[ $k ] ) ) continue;
+		foreach ( $visits[ $k ]['e'] as &$e ) if ( isset( $L[ $e[0] . '|' . $e[1] ] ) ) { $x = $L[ $e[0] . '|' . $e[1] ]; $e[3] = $x[0]; $e[4] = $x[1]; if ( 0 === strpos( $e[1], 'form' ) && cbv_form_tool( $x[0] ) ) $e[1] = 'form-start' === $e[1] ? 'tool-start' : 'tool-use'; } // a calculator is not a form somebody receives
+		unset( $e );
+	}
+	cbv_gift_names( $visits, $rows ); unset( $rows ); // which reported gifts are confirmed
 
 	// extras, totals, labels
 	$vids = array_keys( $visits );
@@ -150,29 +176,45 @@ function cbv_visits( array $sites, $from_ms, $to_ms ) {
 		$v['tp'] = max( $tp, $v['n'] );
 		$v['nw'] = $first >= (int) ( $v['t0'] / 1000 ) - 5 ? 1 : 0;
 		$v['lb'] = '';
-		foreach ( cbv_visit_keys( $v ) as $key ) if ( isset( $lidx[ $key ] ) ) { $v['lb'] = $lidx[ $key ]; break; }
+		foreach ( cbv_visit_keys( $v, false ) as $key ) if ( isset( $lidx[ $key ] ) ) { $v['lb'] = $lidx[ $key ]; break; }
+		if ( '' === $v['lb'] && ! empty( $v['x']['ip'] ) ) list( $v[ 'lb' ], $v['lbm'] ) = cbv_label_by_address( cbv_ipsig( $v['x']['ip'], $v['x']['md'], $v['x']['br'] ), $vid );
+		if ( empty( $v['lbm'] ) ) unset( $v['lbm'] );
 		$v['wy'] = cbv_other_why( $v );
 	}
 	unset( $v );
-
-	// One journey: a visit that arrived from another of our sites, from the same IP and device, within 30 minutes of that visit's last
-	// activity, gets 'from' = that visit's id; the app joins them when All sites is shown.
+	/* One journey across our own sites. 'from' = the visit it continues, fc = how that is known:
+	   link    the link itself carried the earlier visit's id (tracker 4.0). Certain.
+	   likely  the page before was on our other site, same address, same device and browser, within 30 minutes, and only one visitor fits.
+	           Visits from before 4.0 are joined on this (setting join_likely). Newer ones are not: their link would have said so; 'pf' names the possible one. */
+	if ( $visits ) {
+		$S  = cbv_own_t()['sess']; $in = implode( ',', array_fill( 0, count( $sites ), '%s' ) );
+		foreach ( (array) $wpdb->get_results( $wpdb->prepare( "SELECT visit, prev, au FROM $S WHERE site IN ($in) AND t0 >= %d AND t0 < %d AND (prev <> '' OR au <> 0)", array_merge( $sites, array( $lo, $hi ) ) ), ARRAY_A ) as $r ) {
+			if ( ! isset( $visits[ $r['visit'] ] ) ) continue;
+			if ( $r['au'] ) $visits[ $r['visit'] ]['au'] = 1;
+			if ( '' !== $r['prev'] ) { $visits[ $r['visit'] ]['from'] = $r['prev']; $visits[ $r['visit'] ]['fc'] = 'link'; }
+		}
+		cbv_enrich( $visits, $sites, $lo, $hi, $full );
+	}
 	if ( count( $sites ) > 1 ) {
+		$cfg = cbv_intel_cfg();
 		$hostsite = array();
 		foreach ( $all as $k => $s ) $hostsite[ preg_replace( '/^www\./', '', $s['host'] ) ] = $k;
 		$byip = array();
 		foreach ( $visits as $k => $v ) if ( ! empty( $v['x']['ip'] ) ) $byip[ $v['s'] . '|' . $v['x']['ip'] ][] = $k;
 		$fam  = function ( $x ) { return ( $x['md'] ?? '' ) . '|' . trim( preg_replace( '/\s[\d.]+$/', '', (string) ( $x['br'] ?? '' ) ) ); };
 		foreach ( $visits as $k => &$v ) {
-			if ( ! $v['r'] || empty( $v['x']['ip'] ) ) continue;
+			if ( ! empty( $v['from'] ) || ! $v['r'] || empty( $v['x']['ip'] ) ) continue;
 			$from = $hostsite[ preg_replace( '/^www\./', '', strtolower( (string) $v['r'][0] ) ) ] ?? '';
 			if ( ! $from || $from === $v['s'] ) continue;
-			$best = ''; $bt = -1;
+			$fit = array();
 			foreach ( $byip[ $from . '|' . $v['x']['ip'] ] ?? array() as $uk ) {
 				$u = $visits[ $uk ];
-				if ( $uk !== $k && $u['t0'] <= $v['t0'] && $v['t0'] - $u['t1'] <= 30 * 60 * 1000 && $u['t1'] > $bt && $fam( $u['x'] ) === $fam( $v['x'] ) ) { $best = $uk; $bt = $u['t1']; }
+				if ( $uk !== $k && $u['t0'] <= $v['t0'] && $v['t0'] - $u['t1'] <= 30 * 60 * 1000 && $fam( $u['x'] ) === $fam( $v['x'] ) ) $fit[ $uk ] = ( $u['x']['vid'] ?? '' ) ?: $uk;
 			}
-			if ( $best ) $v['from'] = $best;
+			if ( ! $fit ) continue;
+			$v['fc'] = 'likely';
+			$best = array_key_first( $fit ); foreach ( $fit as $uk => $x ) if ( $visits[ $uk ]['t1'] > $visits[ $best ]['t1'] ) $best = $uk;
+			if ( 1 === count( array_unique( $fit ) ) && null === $v['m'] && $cfg['join_likely'] ) $v['from'] = $best; else $v['pf'] = $best;
 		}
 		unset( $v );
 	}

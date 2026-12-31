@@ -1,5 +1,8 @@
 <?php
-
+/**
+ * Notifications on your phone or computer (web push): new visits, visitors you asked about, smart alerts. The message itself never passes
+ * through the push service: it only wakes the device, which then fetches the text from here. Nothing is sent on Shabbos and Yom Tov.
+ */
 if ( ! defined( 'ABSPATH' ) ) exit;
 
 function cbv_push_ready() { return function_exists( 'openssl_pkey_new' ) && '' !== cbv_vapid_pub(); }
@@ -8,8 +11,6 @@ function cbv_push_install() {
 	global $wpdb;
 	$wpdb->query( 'CREATE TABLE IF NOT EXISTS ' . cbv_push_table() . ' ( id bigint unsigned NOT NULL AUTO_INCREMENT, sub_id varchar(32) NOT NULL, payload text NOT NULL, created_at datetime NOT NULL, PRIMARY KEY (id), KEY sub_id (sub_id) ) ' . $wpdb->get_charset_collate() );
 }
-/** Quiet on Shabbat: nothing is pushed; what waited arrives with the next one. */
-function cbv_push_quiet_now() { return cbv_is_shabbat(); }
 
 /* ---------- this website's own key for the push services (VAPID), made once ---------- */
 function cbv_vapid_key() {
@@ -46,7 +47,55 @@ function cbv_push_save( $s ) { update_option( 'cbv_push_subs', $s, false ); }
 function cbv_push_freqs() { return array( 'now' => 0, '15m' => 900, '1h' => 3600, '3h' => 10800, '1d' => 86400 ); }
 function cbv_push_prefs( $p ) {
 	$p = (array) $p; $f = (string) ( $p['freq'] ?? 'now' );
-	return array( 'visits' => ! empty( $p['visits'] ), 'alerts' => ! empty( $p['alerts'] ), 'freq' => isset( cbv_push_freqs()[ $f ] ) ? $f : 'now' );
+	$k = array(); foreach ( array_keys( function_exists( 'cbv_alert_kinds' ) ? cbv_alert_kinds() : array() ) as $x ) $k[ $x ] = ! isset( $p['kinds'][ $x ] ) || ! empty( $p['kinds'][ $x ] ); // smart alerts this device wants
+	$off = array_values( array_intersect( array_keys( cbv_sites_base() ), (array) ( $p['off'] ?? array() ) ) ); // websites this device does not want to hear about
+	return array( 'visits' => ! empty( $p['visits'] ), 'alerts' => ! empty( $p['alerts'] ), 'freq' => isset( cbv_push_freqs()[ $f ] ) ? $f : 'now', 'kinds' => $k, 'off' => $off, 'after' => ! isset( $p['after'] ) || ! empty( $p['after'] ) ); // after = send what waited when Shabbos ends
+}
+/** Is now a time when nothing is pushed? Chabad Mail's nightly quiet hours still count; its fixed Friday 3 PM rule does not, the real times do. */
+function cbv_push_quiet( $ts = null ) {
+	$ts = $ts ?: time();
+	if ( cbv_quiet_now( $ts ) ) return true;
+	if ( ! function_exists( 'cbm_quiet' ) ) return false;
+	$q = cbm_quiet(); if ( empty( $q['on'] ) ) return false;
+	$now = ( new DateTime( '@' . $ts ) )->setTimezone( cbv_tz() )->format( 'H:i' );
+	return $q['from'] <= $q['to'] ? ( $now >= $q['from'] && $now < $q['to'] ) : ( $now >= $q['from'] || $now < $q['to'] );
+}
+function cbv_push_hold( $id, $item ) {
+	$h = get_option( 'cbv_push_held', array() ); $h = is_array( $h ) ? $h : array();
+	$h[ $id ][] = $item + array( 'at' => time() ); $h[ $id ] = array_slice( $h[ $id ], -40 );
+	update_option( 'cbv_push_held', $h, false );
+}
+/** When it is over: up to three by themselves, more as one list. */
+function cbv_push_release() {
+	$h = get_option( 'cbv_push_held', array() ); if ( ! is_array( $h ) || ! $h || cbv_push_quiet() || ! cbv_push_ready() ) return 0;
+	delete_option( 'cbv_push_held' );
+	$n = 0; $subs = cbv_push_subs();
+	foreach ( $h as $id => $L ) {
+		if ( ! isset( $subs[ $id ] ) || empty( cbv_push_prefs( $subs[ $id ]['prefs'] )['after'] ) ) continue;
+		if ( count( $L ) <= 3 ) foreach ( $L as $x ) cbv_push_queue( $id, $x['title'], wp_date( 'D g:i a', $x['at'], cbv_tz() ) . ' · ' . $x['body'], $x['url'], $x['tag'], $x['of'] ?? null );
+		else {
+			$names = array(); foreach ( $L as $x ) { $t = $x['title']; if ( ! empty( $x['of'] ) ) $t = cbv_push_title( ...$x['of'] ); $names[ $t ] = ( $names[ $t ] ?? 0 ) + 1; }
+			$txt = array(); foreach ( $names as $t => $c ) $txt[] = $t . ( $c > 1 ? ' (' . $c . ' times)' : '' );
+			cbv_push_queue( $id, count( $L ) . ' alerts while notifications rested', mb_substr( implode( ' · ', $txt ), 0, 240 ), CBV_URL . '/#/activity', 'cbv-held' );
+		}
+		if ( cbv_push_wake( $id ) ) $n++;
+	}
+	return $n;
+}
+add_action( 'cbv_alert_tick', 'cbv_push_release', 25 );
+/** A smart alert (settings.php, cbv_alert_raise) to every device that wants its kind and website. */
+function cbv_push_alert( $kind, $site, $title, $text, $url, $tag ) {
+	if ( ! cbv_push_ready() ) return 0;
+	$quiet = cbv_push_quiet(); $n = 0;
+	foreach ( cbv_push_subs() as $id => $s ) {
+		$p = cbv_push_prefs( $s['prefs'] );
+		if ( empty( $p['kinds'][ $kind ] ) || in_array( $site, $p['off'], true ) ) continue;
+		$x = array( 'title' => mb_substr( $title, 0, 90 ), 'body' => mb_substr( $text, 0, 200 ), 'url' => $url, 'tag' => 'a-' . substr( md5( $tag ), 0, 12 ) );
+		if ( $quiet ) { cbv_push_hold( $id, $x ); continue; }
+		cbv_push_queue( $id, $x['title'], $x['body'], $x['url'], $x['tag'] );
+		if ( cbv_push_wake( $id ) ) $n++;
+	}
+	return $n;
 }
 /** Places left out in Setup never notify. */
 function cbv_push_skip_place( $cc, $city ) { $l = array_map( 'strtolower', (array) cbv_opt( 'skip_places' ) ); return ( $cc && in_array( strtolower( (string) $cc ), $l, true ) ) || ( $city && in_array( strtolower( trim( (string) $city ) ), $l, true ) ); }
@@ -64,11 +113,11 @@ function cbv_push_wake( $id ) {
 	return false;
 }
 /** Title of a visit's notification, with the names as they are now. */
-function cbv_push_title( $site, $lid, $page ) {
+function cbv_push_title( $site, $lid, $page, $maybe = 0 ) {
 	$n = $lid ? ( cbv_labels()['l'][ $lid ]['n'] ?? '' ) : '';
-	return mb_substr( ( '' !== $n ? '⭐ ' . $n . ' · ' : '' ) . ( cbv_sites()[ $site ]['name'] ?? $site ) . ' ' . ( $page ?: '/' ), 0, 90 );
+	return mb_substr( ( '' !== $n ? ( $maybe ? 'Possibly ' : '⭐ ' ) . $n . ' · ' : '' ) . ( cbv_sites()[ $site ]['name'] ?? $site ) . ' ' . ( $page ?: '/' ), 0, 90 );
 }
-/** $of = array( site key, label id, page ): kept with a waiting notification, so a site or label renamed meanwhile shows its new name. */
+/** $of = array( site key, label id, page, only possibly that label ): kept with a waiting notification, so a site or label renamed meanwhile shows its new name. */
 function cbv_push_queue( $id, $title, $body, $url, $tag, $of = null ) {
 	global $wpdb;
 	$wpdb->insert( cbv_push_table(), array( 'sub_id' => 'v' . $id, 'payload' => wp_json_encode( array( 'title' => $title, 'body' => $body, 'url' => $url, 'tag' => $tag, 'of' => $of ) ), 'created_at' => current_time( 'mysql', true ) ) );
@@ -76,14 +125,20 @@ function cbv_push_queue( $id, $title, $body, $url, $tag, $of = null ) {
 /** Queue a notification for every device that wants it, then wake them. $alert = it is about a labelled visitor with "tell me when back" on. */
 function cbv_push_notify( $alert, $title, $body, $url, $tag, $digest = array() ) {
 	if ( ! cbv_push_ready() ) return 0;
-	$quiet = cbv_push_quiet_now();
+	$quiet = cbv_push_quiet();
 	$woke  = 0;
 	foreach ( cbv_push_subs() as $id => $s ) {
+		if ( in_array( $digest['site'] ?? '', (array) ( $s['prefs']['off'] ?? array() ), true ) ) continue;
 		$now = $alert && ! empty( $s['prefs']['alerts'] ); // labelled visitors: always right away
+		if ( $quiet ) { // kept for when it is over
+			if ( $now ) cbv_push_hold( $id, array( 'title' => $title, 'body' => $body, 'url' => $url, 'tag' => $tag, 'of' => $digest['of'] ?? null ) );
+			elseif ( ! empty( $s['prefs']['visits'] ) ) cbv_push_digest_add( $id, $digest );
+			continue;
+		}
 		if ( ! $now && empty( $s['prefs']['visits'] ) ) continue;
 		if ( ! $now && 'now' !== ( $s['prefs']['freq'] ?? 'now' ) ) { cbv_push_digest_add( $id, $digest ); continue; } // summary later
 		cbv_push_queue( $id, $title, $body, $url, $tag, $digest['of'] ?? null );
-		if ( ! $quiet && cbv_push_wake( $id ) ) $woke++;
+		if ( cbv_push_wake( $id ) ) $woke++;
 	}
 	return $woke;
 }
@@ -102,15 +157,17 @@ function cbv_push_digest_add( $id, $d ) {
 }
 function cbv_push_digest_tick() {
 	if ( ! cbv_push_ready() ) return;
-	if ( cbv_push_quiet_now() ) return; // quiet hours / Shabbat: keep counting, send after
+	if ( cbv_push_quiet() ) return; // quiet hours, Shabbos, Yom Tov: keep counting, send after
 	$all  = get_option( 'cbv_push_digest', array() ); if ( ! is_array( $all ) || ! $all ) return;
 	$subs = cbv_push_subs(); $F = cbv_push_freqs(); $ch = false;
 	foreach ( $all as $id => $g ) {
 		if ( ! isset( $subs[ $id ] ) ) { unset( $all[ $id ] ); $ch = true; continue; }
 		$f = $subs[ $id ]['prefs']['freq'] ?? 'now';
-		if ( 'now' === $f || empty( $g['n'] ) ) continue;
+		if ( empty( $g['n'] ) ) continue;
+		if ( empty( cbv_push_prefs( $subs[ $id ]['prefs'] )['after'] ) && 'now' === $f ) { unset( $all[ $id ] ); $ch = true; continue; }
 		$last = (int) ( $g['last'] ?? 0 );
-		if ( '1d' === $f ) { // once a day, at 8 PM (site time)
+		if ( 'now' === $f ) $due = true; // counted only while nothing was pushed
+		elseif ( '1d' === $f ) { // once a day, at 8 PM (site time)
 			$due = (int) wp_date( 'G', null, cbv_tz() ) >= 20 && wp_date( 'Y-m-d', $last, cbv_tz() ) !== cbv_today();
 		} else {
 			$due = time() - $last >= $F[ $f ] - 60;
@@ -119,6 +176,7 @@ function cbv_push_digest_tick() {
 		arsort( $g['sites'] ); arsort( $g['places'] );
 		$sites = array(); foreach ( $g['sites'] as $k => $n ) $sites[] = ( cbv_sites()[ $k ]['name'] ?? $k ) . ' ' . $n; // counted by site key, named when sent
 		$per   = array( '15m' => 'in the last 15 minutes', '1h' => 'in the last hour', '3h' => 'in the last 3 hours', '1d' => 'today' );
+		$per['now'] = 'while notifications rested';
 		$title = $g['n'] . ' new visit' . ( 1 === (int) $g['n'] ? '' : 's' ) . ' ' . ( $per[ $f ] ?? '' );
 		$body  = implode( ' · ', $sites ) . ( $g['places'] ? ' — ' . implode( ', ', array_slice( array_keys( $g['places'] ), 0, 4 ) ) . ( count( $g['places'] ) > 4 ? '…' : '' ) : '' );
 		cbv_push_queue( $id, mb_substr( $title, 0, 90 ), mb_substr( $body, 0, 160 ), CBV_URL . '/#/activity', 'cbv-sum' );
@@ -200,17 +258,23 @@ function cbv_push_r_test( WP_REST_Request $q ) {
 }
 
 /* ---------- a new visit ----------
-   An ordinary visit is told only once the collector sees at least 5 seconds of recording with signs of a person (told = 1). Labelled
-   visitors with "tell me when back" are told at once; so is everyone when replays are switched off, as there is nothing to judge by. */
+   An ordinary visit is told only once there are signs of a person (told = 1: a few seconds of active time or recording, with movements or
+   clicks). Visitors with "tell me when back" are told at once. */
 add_action( 'cbv_new_visit', function ( $r, $lid ) {
-	if ( cbv_opt( 'replay' ) && ( ! $lid || empty( cbv_labels()['l'][ $lid ]['a'] ) ) ) return;
+	if ( 'yes' !== cbv_visitor_notify( $r, $lid )['tell'] ) return;
 	cbv_push_visit( $r, $lid, ...cbv_where( $r['ip'] ) );
 }, 10, 2 );
 function cbv_push_visit( $r, $lid, $cc, $rg, $ct ) {
 	if ( ! cbv_push_ready() || ! cbv_push_subs() ) return;
-	$L = cbv_labels()['l'];
-	if ( $lid && ! empty( $L[ $lid ]['h'] ) ) return; // hidden visitors (our own visits)
-	$alert = $lid && ! empty( $L[ $lid ]['a'] );
+	if ( in_array( $r['ip'], (array) cbv_opt( 'skip_ips' ), true ) ) return;
+	$nt = cbv_visitor_notify( $r, $lid ); // what was chosen for this visitor: in its notes, or on its label
+	if ( 'never' === $nt['tell'] ) return; // also hidden visitors (our own visits)
+	$alert = 'yes' === $nt['tell'];
+	if ( $alert ) {
+		$c = max( 'day' === $nt['how'] ? 20 : 0, $nt['cool'] ); $k = 'cbv_nl_' . ( $lid ?: md5( $r['vid'] ?: $r['sess'] ) );
+		if ( $c && get_transient( $k ) ) return;
+		if ( $c ) set_transient( $k, 1, $c * HOUR_IN_SECONDS );
+	}
 	if ( ! $alert ) {
 		if ( cbv_push_skip_place( $cc, $ct ) || cbv_push_skip_net( $r['isp'] ) ) return;
 		$k = 'cbv_pn_' . floor( time() / 60 ); $n = (int) get_transient( $k ); // at most 10 a minute for ordinary visits
@@ -220,9 +284,9 @@ function cbv_push_visit( $r, $lid, $cc, $rg, $ct ) {
 	$place = implode( ', ', array_filter( array( $ct, preg_replace( '/^[A-Z]{2}-/', '', $rg ), 'US' === $cc ? '' : $cc ) ) );
 	$ref   = preg_replace( '/^www\./', '', (string) parse_url( (string) ( $r['ref'] ?? '' ), PHP_URL_HOST ) );
 	$own   = preg_replace( '/^www\./', '', cbv_sites_base()[ $r['site'] ]['host'] );
-	$of    = array( $r['site'], $lid, $r['page'] );
+	$of    = array( $r['site'], $lid, $r['page'], $lid && 'network' === ( $r['lm'] ?? '' ) ? 1 : 0 );
 	$title = cbv_push_title( ...$of );
-	$body  = implode( ' · ', array_filter( array( $place, $r['md'] ?: trim( preg_replace( '/\s[\d.]+$/', '', (string) $r['br'] ) . ( $r['os'] ? ' / ' . $r['os'] : '' ) ), $r['isp'], $ref && $ref !== $own ? 'from ' . $ref : '' ) ) );
+	$body  = implode( ' · ', array_filter( array( 'network' === ( $r['lm'] ?? '' ) ? 'Same address and kind of device' : '', $place, $r['md'] ?: trim( preg_replace( '/\s[\d.]+$/', '', (string) $r['br'] ) . ( $r['os'] ? ' / ' . $r['os'] : '' ) ), $r['isp'], $ref && $ref !== $own ? 'from ' . $ref : '' ) ) );
 	$url   = CBV_URL . '/#/visitor?s=' . rawurlencode( $r['site'] ) . '&sid=' . rawurlencode( $r['sess'] ) . '&vid=' . rawurlencode( $r['vid'] ) . '&v=' . rawurlencode( $r['visit'] );
 	cbv_push_notify( $alert, $title, mb_substr( $body, 0, 160 ), $url, 'v-' . substr( $r['visit'], 0, 13 ), array( 'site' => $r['site'], 'place' => $place, 'of' => $of ) );
 }
@@ -238,9 +302,8 @@ function cbv_push_real( $visit ) {
 	$p   = $wpdb->get_row( $wpdb->prepare( "SELECT path, rd FROM $h WHERE visit = %s AND type = 1 ORDER BY t ASC, id ASC LIMIT 1", $visit ), ARRAY_A );
 	$r   = array( 'site' => $x['site'], 'sess' => $x['sess'], 'visit' => $visit, 'vid' => $x['vid'], 'ip' => $x['ip'], 'isp' => $x['isp'], 'br' => $x['browser'], 'os' => $x['os'], 'md' => $x['model'],
 		'page' => (string) ( $p['path'] ?? '' ), 'ref' => empty( $p['rd'] ) ? '' : 'https://' . $p['rd'] . '/' );
-	$idx = cbv_label_index(); $lid = '';
-	foreach ( array( 'v:' . $r['vid'], cbv_ipsig( $r['ip'], $r['md'], $r['br'] ) ) as $k ) if ( isset( $idx[ $k ] ) ) { $lid = $idx[ $k ]; break; }
-	if ( $lid && ! empty( cbv_labels()['l'][ $lid ]['a'] ) ) return true; // was told when the visit began
+	list( $lid, $r['lm'] ) = cbv_label_match( $r );
+	if ( 'yes' === cbv_visitor_notify( $r, $lid )['tell'] ) return true; // was told when the visit began
 	cbv_push_visit( $r, $lid, $x['cc'], $x['rg'], $x['ct'] );
 	return true;
 }

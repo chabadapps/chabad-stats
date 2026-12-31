@@ -41,16 +41,20 @@ This makes its database tables, a private folder for recordings (outside the pub
 
 ## 3. Go through the checklist
 
-Open **wp-admin → Chabad Stats → Sites & Setup**. The checklist at the top shows what is still missing. Set the time zone to your **city** (Settings → General): days, reports and Shabbat follow it.
+Open **wp-admin → Chabad Stats → Sites & Setup**. The checklist at the top shows what is still missing. Set the time zone to your **city** (Settings → General): days, reports and Shabbos follow it.
 
 If the site uses a caching plugin, clear its cache once. Then open the site in a private window and reload the checklist: it should say page views are recorded. Staff who are signed in are left out.
+
+**Then set your place.** In the app: **Settings → Alerts, Reports & API → your place**. Choose your city, when Shabbos starts for you (minutes before sunset) and when it ends. Nothing is sent on Shabbos and Yom Tov, by the times of your place. As long as no place is set, nothing is sent from Friday 1 PM until Saturday midnight, and the same around Yom Tov, so that it is never too short. Reports can also show the Jewish calendar.
 
 ## 4. Choose what is recorded
 
 Under **What is recorded**:
 
-- **What replays show of forms** starts as *Nothing that is typed*. Leave it so unless you have a reason. *What is typed* means names, phone numbers and notes are visible in replays to everyone who can open Chabad Stats.
+- **What replays show of forms** starts as *Nothing that is typed*. Leave it so unless you have a reason. *What is typed* means names, phone numbers and notes are visible in replays to everyone who can open Chabad Stats. Passwords, card numbers and codes are hidden either way.
 - **Never record these parts of a page:** a CSS selector for anything private on the page itself, such as a member list.
+- **A page where only its use should be counted** (a private form, for example): add `data-cbs-mode="use"` to the tag on that page. Nothing is recorded there but that the page was used and for how long. On WordPress, a small filter does it: `add_filter( 'cbv_private_page', function ( $p ) { return $p || is_page( 'my-private-form' ); } );`
+- A part of a page marked `data-cbs-private` is left out of what is measured about the page. To hide it in replays too, put it in the box above.
 - Pages behind a sign-in (member or donor pages) show their contents in replays. Use the box above, or switch replays off.
 
 ## 5. Add your other sites
@@ -71,15 +75,91 @@ Can't add a subdomain? `yoursite.org/stats` works the same way.
 
 ## 7. Put it on your phone
 
-Open `stats.yoursite.org` (or `yoursite.org/stats`) and sign in with WordPress. **Android:** Chrome → ⋮ → Install app. **iPhone:** Safari → Share → Add to Home Screen. Then ☰ → Project Config → Alerts, Reports & API → **Notifications on this device**.
+Open `stats.yoursite.org` (or `yoursite.org/stats`) and sign in with WordPress. **Android:** Chrome → ⋮ → Install app. **iPhone:** Safari → Share → Add to Home Screen. Then ☰ → Settings → Alerts, Reports & API → **Notifications on this device**.
 
 ## 8. Emails
 
-**Project Config → Alerts, Reports & API:** who gets the weekly report and the visitor alerts (at first the website's admin address). Press **Send me a test report now**. If it doesn't arrive, the website itself can't send email; an SMTP plugin fixes that.
+**Settings → Alerts, Reports & API:** who gets the weekly report and the visitor alerts (at first the website's admin address). Press **Send me a test report now**. If it doesn't arrive, the website itself can't send email; an SMTP plugin fixes that.
 
 ## 9. Tell your visitors
 
 Say in your privacy policy that visits are recorded. Suggested wording is in **Settings → Privacy → Policy Guide**. Some places require consent before recording (the EU and UK, and some US states have rules about session replays). If yours does, switch off **Record this WordPress site** and let your consent tool load the tag shown there after the visitor agrees.
+
+---
+
+## Set up what counts as success
+
+All of this is optional. The app works without it.
+
+**Forms.** A form counts as sent only after it confirms it. Gravity Forms, Contact Form 7, WPForms, Elementor and thank-you pages are recognized by themselves. For any other form, your page can say so:
+
+```js
+document.dispatchEvent(new CustomEvent('cbs:form-success', { detail: { form: 'rsvp' } }));
+document.dispatchEvent(new CustomEvent('cbs:form-error',   { detail: { form: 'rsvp' } }));
+```
+
+Without either, pressing Send is shown as an attempt, not as a sent form.
+
+A confirmed form is counted as **Registration Completed** or as **Form Sent (confirmed)**. It is a registration when its name or its page's address has a word like *register*, *RSVP*, *reserve* or *enroll*, or when its page is in the content group Events. A form named *contact*, *newsletter* or the like never is. Change the words, or choose for one form, under **Settings → Visit Classification**.
+
+**Success points.** Many good visits end without a form: someone wanted the address or the time of a class and found it. Mark such a part of a page, and a visit that had it on screen long enough can count as a *potentially successful information visit*. Under **Settings → Visit Classification**, name a page, an element's id or a CSS selector (up to 20 for each site), or put it in the page itself:
+
+```html
+<div data-cbs-success="Opening hours">Sunday 9 to 1</div>
+<span data-cbs-copy="address">1 Example Street</span>
+```
+
+`data-cbs-copy` counts when someone copies that part. Only its name is kept, never the copied text.
+
+**Goals, funnels, content groups, purposes and calculators** are in the app under **Conversions** and **Settings → Visit Classification**. The content groups and the words for purposes are a general start; change them to fit your pages.
+
+### Donations
+
+A gift counts as confirmed when your server says it was completed. What only a web page reports is listed as "Gift reported, not verified": it is not in the totals and reaches no goal.
+
+- **GiveWP** (WordPress version): nothing to do. Its completed gifts are confirmed by themselves, and gifts that were given back are taken out.
+- **Another donation system on the same server:** when it says a payment is complete, its own code calls
+
+  ```php
+  cbv_gift_report( 'yoursite', array( 'amount' => 36, 'currency' => 'USD', 'txn' => 'the payment number' ), $visitor_ip, $visitor_browser );
+  ```
+
+  `yoursite` is the key of the website in Chabad Stats (Sites & Setup shows it, like `saa`). The address and browser of the giver are optional; with the address, the gift is put with their visit.
+- **A donation system somewhere else** (a payment company's webhook, another website): make a gift key under **Sites & Setup → Donations from another system**. Its server then sends
+
+  ```
+  POST https://stats.yoursite.org/wp-json/cbv/v1/api/gift
+  X-CBV-Key: your gift key
+  Content-Type: application/json
+
+  {"site": "www.yoursite.org", "amount": 36, "currency": "USD", "txn": "the payment number", "status": "completed", "ip": "the giver's address"}
+  ```
+
+  The key is shown once, and is separate from the read-only API key. Keep it on the server. Never put it in a web page: anybody could then report gifts.
+
+Send a gift only after checking with the payment company that it was paid. The same payment number is counted once, however often it is sent. Don't send test payments.
+
+**Only a thank-you page?** `cbStats.track('donation', {amount: 18})` still works, and shows the gift as reported, not verified.
+
+## AI Analysis (optional, off by default)
+
+**Settings → AI Analysis** can have Claude (by Anthropic) put a journey or a period into words, or answer a question about your numbers. Everything else in the app works without it: purposes, outcomes and journeys come from rules on your own server.
+
+- **You need your own Claude account and key** from Anthropic, which bills you. The key is kept encrypted on your server and is never shown again.
+- **What is sent:** totals of the reports, or the measured steps of one visit (page titles, times, what was clicked). A question is sent as you wrote it, without labelled names, email addresses, phone numbers and IP addresses.
+- **What is never sent:** recordings, IP addresses, places, names, labels, notes, what was typed in forms, and search words. The screen has a button that shows exactly what would be sent.
+- **Cost:** the app shows an estimate from list prices and stops at a monthly limit you set ($5 at first). The bill of your Claude account is what counts, so set a limit there too.
+- If your privacy policy says that nothing is sent to others, change it before you turn this on.
+
+## What is kept, and for how long
+
+| | |
+|---|---|
+| Recordings | 30 days, or what you chose in Setup |
+| Clicks and scroll depth for heatmaps | 90 days |
+| Which parts of pages were on screen | 90 days in detail, then only daily totals |
+| Signs of trouble (errors, rapid clicks) | 180 days |
+| Visits, page views, forms and gifts | until you remove the site or the app |
 
 ---
 
@@ -93,11 +173,17 @@ Say in your privacy policy that visits are recorded. Suggested wording is in **S
 
 **Google search words.** Install Google's **Site Kit** plugin and connect Search Console in it. The Keywords report then fills in by itself.
 
-**Your own events.** On any recorded page: `cbStats.track('camp-video', {part: 2})`. Add it as a goal in Settings with type *Event name is*.
+**Your own events.** On any recorded page: `cbStats.track('camp-video', {part: 2})`. Add it as a goal under **Conversions → Goals & Actions** with type *Event name is*. Don't put names or other private things in it.
+
+**Your site's own search.** The Site Search report reads the search words from the page address (`?s=`, `?q=` and the like). A site whose search works without a new address can report how many results it found with the filter `cbv_search_results`.
+
+**Private words in page addresses.** The values of things like `token`, `key`, `password` and `code` in an address are never kept. Searches you don't want listed can be left out by word under **Settings → Visit Classification → Site search**. Don't put names or email addresses into page addresses: those are kept.
 
 **Cloudflare.** Works without any setting. With Cloudflare's "Add visitor location headers" on, its city is used instead of the file.
 
 **Chabad Mail** on the same site: its team login opens Chabad Stats too.
+
+**Updating from 3.0.** Back up, upload the new version and choose **Replace current with uploaded** (without WordPress: see Updating below). The new tables are added by themselves and nothing old is removed. Older visits stay as they were measured. Clear your site's cache once, so pages load the new tracker. Then set your place (step 3).
 
 **Another folder for recordings:** `define( 'CBV_DATA', '/full/path' );` in wp-config.php before activating. It must be writable by PHP and not reachable from the web.
 
@@ -125,13 +211,9 @@ Then put it on your phone (step 7 above) from `stats.yoursite.org`.
 
 **What is different from the WordPress version**
 
-- **Donations** from GiveWP are not counted by themselves. On the thank-you page people see after giving, after the tag, add:
-  ```html
-  <script>addEventListener('load', function () { if (window.cbStats) cbStats.track('donation', {amount: 18}); });</script>
-  ```
-  with the real amount, or without it: `cbStats.track('donation')`. Or make a goal for that page's address in the app's settings. Claude can connect it to the donation form you use.
+- **Donations** from GiveWP are not counted by themselves. Your donation system reports them with a gift key; see [Donations](#donations).
 - **Google search words** (Search Console) and the **Bots** report are not in it.
-- **Privacy policy:** it can't add wording for you. Suggested: *"We keep our own records of visits to this website: the pages viewed, the link that brought you here, your device and browser, your IP address and the city it points to. We may also record how a page is used (scrolling, clicks and movements) so we can improve it. These records are kept on our own server and are not sold or given to advertisers."* Leave out the second sentence if replays are off. Step 9 above, about consent, applies here too.
+- **Privacy policy:** it can't add wording for you. Suggested: *"We keep our own records of visits to this website: the pages viewed, the link that brought you here, your device and browser, your IP address and the city it points to. We measure how long a page is used and which parts of it are on screen. We may also record how a page is used (scrolling, clicks and movements) so we can improve it. What is typed into forms is not recorded. These records are kept on our own server and are not sold or given to advertisers."* Leave out the sentence about recording if replays are off, and the one about forms if you chose to show what is typed. Step 9 above, about consent, applies here too.
 
 **Where recordings are:** in a folder named `chabad-stats-data-` and random letters, beside the document root when the host allows it, otherwise inside `data/`.
 
@@ -143,7 +225,8 @@ Then put it on your phone (step 7 above) from `stats.yoursite.org`.
 
 These are the things that most often get in the way.
 
-- **Check that it records.** Open your website in a private window, click around for a minute, and look at **Realtime** in the app. The visit should be there, and its recording a little later.
+- **Something looks off?** **Settings → Tracking Health** checks each site, the collector, storage, timers, email and notifications, and can follow a test visit step by step.
+- **Check that it records.** Open your website in a private window, click around for a minute, and look at **Live Visitors** in the app. The visit should be there, and its recording a little later.
 - **Clear caches after adding the tag:** a caching plugin and your host's cache can keep old copies of your pages without it.
 - **Speed plugins** that delay, combine or minify scripts can stop the tag. Leave `t.js` and `recorder.js` out of them.
 - **A website made by a program or template:** put the tag in the template or footer file, not in the finished pages, or the next build removes it.
@@ -154,7 +237,10 @@ These are the things that most often get in the way.
 - **Forms on your website should send with POST.** A form that sends with GET puts what people typed into the page's address, and page addresses are recorded.
 - **No referrer** on a visit means the person typed the address or used a bookmark. That is normal.
 - **City and region** are a best guess from the IP address. On a phone they can be a different city.
-- **A visit counts as real** after 5 seconds with scrolling, tapping or a second page (new in 3.0). The rest are under Recent Activity → **Other Visits**, each with the reason, and don't notify. A new visit starts there and moves to Visitor Activity once it is found real. Without replays there is nothing to judge by, so only cloud computers and places you left out go there. Summary counts real visits; the other reports count all of them.
+- **Human, All tracked, Automated.** The switch at the top says which visits a report counts. *Human* has visits with signs of a person: a confirmed form or gift, a click on a phone, email or directions link, a visitor you named, or a page in use for 5 seconds or more. The others are under Activity Reports → **Unclassified Visits**, each with the reason. Visits from before version 4.0 have fewer signs, and their active time shows "not measured".
+- **Attention** counts a click on a part of a page only after that part had been on screen for a second. Heatmaps count every click.
+- **Several tabs are one visit.** The time in two open tabs is never counted twice.
+- **The same IP address is not the same person.** Visits are joined only when the browser or the link itself says so. Anything less is marked "possibly".
 - **Many visits from one far place** in a short time are usually bots. Add the place under **Leave visits from these places out**.
 - **You don't need Cloudflare.** Visitors' addresses, cities and providers are worked out on your own server.
 - **Backups.** Back up the database, the recordings folder and (without WordPress) `config.php`. Keep a copy somewhere other than this server.
@@ -251,4 +337,5 @@ Learned while building and changing this app. Read the steps above first.
 - **Keep it compact and check it at phone width.** Short rows, one tap to see the people behind a number, and everything inside the app worked better than big cards and new tabs.
 - **Give new screens their own CSS names.** General names like `.card` or `.notice` clash with WordPress's admin styles.
 - **Attach click handlers once.** Screens are redrawn often, and adding a handler at every redraw makes one tap open two popups.
-- **Keep the Shabbat pause in anything you add.** Notifications and emails stop from Friday 3 PM to the end of Saturday, in the app's time zone. This does not cover Yom Tov, so tell the owner, and add it if they want it.
+- **Keep the Shabbos and Yom Tov pause in anything you add.** Ask `cbv_quiet_now()` before sending anything. It follows the place in Settings, and the wide window when none is set.
+- **Say only what was measured.** A click on a phone link is not a call, a part on screen was not surely read, and a purpose is "apparent".

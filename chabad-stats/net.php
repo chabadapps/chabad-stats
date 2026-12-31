@@ -11,10 +11,10 @@
 if ( ! defined( 'ABSPATH' ) ) exit;
 
 function cbv_ip_in( $ip, $cidr ) {
-	list( $net, $bits ) = explode( '/', $cidr );
+	list( $net, $bits ) = array_pad( explode( '/', trim( $cidr ), 2 ), 2, null );
 	$a = @inet_pton( $ip ); $b = @inet_pton( $net );
 	if ( false === $a || false === $b || strlen( $a ) !== strlen( $b ) ) return false;
-	$bits = (int) $bits; $n = intdiv( $bits, 8 ); $r = $bits % 8;
+	$bits = null === $bits ? strlen( $a ) * 8 : (int) $bits; $n = intdiv( $bits, 8 ); $r = $bits % 8;
 	if ( $n && substr( $a, 0, $n ) !== substr( $b, 0, $n ) ) return false;
 	return ! $r || ( ord( $a[ $n ] ) >> ( 8 - $r ) ) === ( ord( $b[ $n ] ) >> ( 8 - $r ) );
 }

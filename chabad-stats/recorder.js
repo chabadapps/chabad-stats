@@ -13,21 +13,40 @@
 	var SLICE = 110000;      // characters in one piece
 	var set = { replay: !!S0.replay, heat: !!S0.heat, mask: S0.mask || 'hide', maxMs: 1800000, block: S0.block || '' };
 
-	function key() { return conf.key(); } // the visit's key, given to t.js by the collector
+	function who() { try { return conf.who() || {}; } catch (e) { return {}; } } // the visit's key (given to t.js by the collector), the tab and the page view
 	function size(s) { try { return new Blob([s]).size; } catch (e) { return s.length * 3; } }
 	var lastStamp = 0;
 	function stamp() { var s = Math.floor(Date.now() / 1000); if (s <= lastStamp) s = lastStamp + 1; lastStamp = s; return s; }
 	function post(kind, events, leaving) {
-		var k = key();
+		var s = who(), k = s.key || '';
 		if (!k || !events.length) return;
-		var body = JSON.stringify({ type: kind, key: k, payload: { website: site, events: events, timestamp: stamp() } });
+		if (kind === 'record') { // the visit ended and a new one began on this page: its recording starts with a full picture
+			if (visit && s.visit && s.visit !== visit && stopRec && !done) setTimeout(function () { try { rec.takeFullSnapshot(true); } catch (e) {} }, 0);
+			visit = s.visit || visit;
+		}
+		var body = JSON.stringify({ type: kind, key: k, payload: { website: site, events: events, timestamp: stamp(), tab: s.tab || '', pv: s.pv || '', url: location.href.split(/[?#]/)[0] } });
 		try {
 			fetch(conf.ep('record'), { method: 'POST', body: body, keepalive: !!leaving && size(body) < 60000, credentials: 'omit', headers: { 'Content-Type': 'text/plain' } })
 				.then(function (x) { return x.json(); }).then(function (j) { if (j && j.real && conf.real) conf.real(j.real); }).catch(function () {});
 		} catch (e) {}
 	}
 
+	/* ---- never in a recording: passwords, card numbers and codes, sign-in secrets. Everything else typed shows only when you chose so in Setup. ---- */
+	var SECRET = /pass(word|wd|code|phrase)?([^a-z]|$)|pwd|secret|(^|[^a-z])(otp|pin|totp|2fa|mfa|cvc2?|cvv2?|cvn|csc|ssn|ein|iban|swift|token)([^a-z]|$)|one.?time|verif\w*.?code|security.?code|auth\w*.?(code|key)|api.?key|card.?(num|no|code|cvc|cvv|exp)|cc.?(num|no|csc|cvc|exp)|credit.?card|debit.?card|(account|routing).?(num|no)/i;
+	var was = w.WeakSet ? new WeakSet() : null; // a password field that is turned into plain text by "show password"
+	function secret(el, text) {
+		if (!el || !el.getAttribute) return false;
+		if (String(el.type).toLowerCase() === 'password' || el.hasAttribute('data-rr-is-password')) { if (was) was.add(el); return true; }
+		if (was && was.has(el)) return true;
+		if (/^(cc-|one-time-code|current-password|new-password|section-\S+ cc-)/i.test(el.getAttribute('autocomplete') || '') || el.hasAttribute('data-cbs-private') || (el.closest && el.closest('[data-cbs-private]'))) return true;
+		var n = [el.getAttribute('name'), el.id, el.getAttribute('aria-label'), el.getAttribute('placeholder')].join(' ').replace(/([a-z])([A-Z])/g, '$1 $2');
+		if (SECRET.test(n)) return true;
+		return /^[\d\s-]+$/.test(text) && text.replace(/\D/g, '').length >= 12; // a long number typed anywhere may be a card
+	}
+	function mask(text, el) { return secret(el, String(text)) ? '*'.repeat(String(text).length) : text; }
+
 	/* ---- session replay ---- */
+	var visit = '';
 	var queue = [], queueBytes = 0, stopRec = null, done = false, began = 0, timer = null;
 	function flush(leaving) {
 		if (!queue.length) return;
@@ -67,9 +86,9 @@
 		timer = setInterval(function () { flush(); }, 2000);
 		var o = { emit: take, inlineStylesheet: true, recordCanvas: false, recordCrossOriginIframes: false, checkoutEveryNms: 30000,
 			slimDOMOptions: { script: true, comment: true, headMetaDescKeywords: true, headMetaSocial: true, headMetaRobots: true, headMetaHttpEquiv: true, headMetaAuthorship: true, headMetaVerification: true } };
-		// forms: 'show' = typed text but never passwords; 'strict' = no text of the page at all; anything else = nothing that is typed
+		// forms: 'show' = typed text, but secrets as stars; 'strict' = no text of the page at all; anything else = nothing that is typed
 		if (set.mask === 'strict') { o.maskAllInputs = true; o.maskTextSelector = '*'; }
-		else if (set.mask === 'show') { o.maskAllInputs = false; o.maskInputOptions = { password: true }; }
+		else if (set.mask === 'show') { o.maskAllInputs = false; o.maskInputFn = mask; o.maskInputOptions = { password: true, text: true, search: true, tel: true, email: true, url: true, number: true, textarea: true, date: true, month: true, week: true, time: true, 'datetime-local': true }; } // every field passes through mask(), which leaves ordinary ones as they are
 		else o.maskAllInputs = true;
 		if (set.block) o.blockSelector = set.block;
 		stopRec = rec(o) || null;
@@ -110,7 +129,7 @@
 		}
 		function moved() { // the address changed without a new page load
 			if (location.href === here) return;
-			tell();
+			tell(); flush();
 			here = location.href; deep = 0; told = 0;
 			if (stopRec && !done) { try { rec.addCustomEvent('url-change', { url: here }); } catch (e) {} }
 		}

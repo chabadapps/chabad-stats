@@ -39,7 +39,7 @@ function cbv_sa_installer() {
 		$prefix = preg_replace( '/[^A-Za-z0-9_]/', '', (string) ( $in['prefix'] ?? 'stats_' ) );
 		if ( '' === $prefix ) $prefix = 'stats_';
 		if ( 'wp_' === strtolower( $prefix ) ) $err[] = 'Use a table prefix other than wp_ (that one belongs to WordPress).';
-		$tz = in_array( $in['tz'] ?? '', timezone_identifiers_list(), true ) ? $in['tz'] : 'America/New_York';
+		$tz = in_array( $in['tz'] ?? '', timezone_identifiers_list(), true ) ? $in['tz'] : ''; if ( '' === $tz ) $err[] = 'Choose your time zone.';
 		if ( ! $err ) {
 			$db = new wpdb( $in['db_user'], (string) ( $_POST['db_pass'] ?? '' ), $in['db_name'], '' !== ( $in['db_host'] ?? '' ) ? $in['db_host'] : 'localhost', $prefix );
 			if ( ! $db->ready ) $err[] = 'Could not open the database: ' . $db->last_error . '. Check the name, user, password and server.';
@@ -113,7 +113,7 @@ function cbv_sa_installer() {
 <h2>Your Chabad house</h2>
 <table class="form-table" role="presentation">
 <tr><th scope="row"><label for="org">Name</label></th><td><input id="org" name="org" class="regular-text" value="<?php echo $v( 'org' ); ?>" placeholder="Chabad of Springfield" required><p class="description">Shown when the app opens, and as the sender of its emails.</p></td></tr>
-<tr><th scope="row"><label for="tz">Time zone</label></th><td><select id="tz" name="tz"><?php $cur = $in['tz'] ?? 'America/New_York'; foreach ( timezone_identifiers_list() as $z ) echo '<option' . ( $z === $cur ? ' selected' : '' ) . '>' . esc_html( $z ) . '</option>'; ?></select><p class="description">Days, reports and Shabbat follow it.</p></td></tr>
+<tr><th scope="row"><label for="tz">Time zone</label></th><td><select id="tz" name="tz" required><option value="">Choose your city</option><?php $cur = $in['tz'] ?? ''; foreach ( timezone_identifiers_list() as $z ) echo '<option' . ( $z === $cur ? ' selected' : '' ) . '>' . esc_html( $z ) . '</option>'; ?></select><script>(function(){try{var z=Intl.DateTimeFormat().resolvedOptions().timeZone,s=document.getElementById('tz');if(!s.value&&z){s.value=z;if(s.value!==z)s.value='';}}catch(e){}})();</script><p class="description">Days, reports and Shabbos follow it.</p></td></tr>
 </table>
 <h2>Your website</h2>
 <table class="form-table" role="presentation">

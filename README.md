@@ -4,7 +4,7 @@ See who visits your Chabad institution's websites, how they found you and what t
 
 **[Download](https://github.com/chabadapps/chabad-stats/releases/latest)** · **[See more pictures](https://www.chabadapps.com/stats/)** · **[Setup guide](SETUP.md)**
 
-![Summary](docs/summary.jpg)
+![Overview](docs/summary.jpg)
 
 ## Who it's for
 
@@ -12,20 +12,40 @@ Chabad institutions with a website of any kind. You can track several sites in o
 
 ## What it does
 
-- **Every visit:** pages, time, city, device and internet provider.
-- **Real visits apart from the rest.** Likely bots and visits under 5 seconds are on their own list, each with the reason. Summary counts only real ones, with one box for everyone.
-- **Recordings** of visits you can watch and share by link. Drag the bar, or go 5 seconds back or forward. What people type is hidden unless you change that.
-- **Heatmaps** of where people click and how far they scroll.
-- **Where visitors came from:** search, social, ads, email, AI chatbots and other websites.
-- **All your sites in one list.** A visitor who goes from one to another shows as one visit.
-- **Goals:** donations (GiveWP by itself; other tools with one added line), forms, downloads and clicks to other sites.
-- **Short links** for flyers and QR codes that count each click.
-- **Weekly email report**, and alerts when a visitor you named comes back.
-- **Phone app** with notifications, quiet on Shabbat.
+This is version 4.0.
+
+**Visits**
+
+- **Every visit:** pages, time in use, city, device and internet provider. Several open tabs are one visit, and time is never counted twice.
+- **People apart from programs.** One switch shows Human, All tracked or Automated visits, each with the reason.
+- **Visitor profiles:** earlier visits of the same browser, first and latest source, your notes and tags.
+- **Recordings** you can watch from any step, with marks for pages, clicks, forms and trouble, and share by link. What people type is hidden unless you change that; passwords and card numbers always are.
+
+**Pages**
+
+- **Heatmaps** for computers, tablets and phones: clicks, how far people scroll, and which parts were on screen while the page was in use.
+- **Website Issues:** script errors, missing pages, clicks that do nothing and rapid clicking.
+- **Page speed** as your visitors had it, and what people search for on your site.
+
+**What came of it**
+
+- **Conversions:** gifts and forms count only when they are confirmed. What is not certain is shown apart.
+- **Successful Exits:** visits that ended with something useful, like a click on your phone number or your address on screen, without filling in a form. What is likely and what is confirmed are shown apart.
+- **Apparent purpose, journeys and funnels**, by rules you can read and change.
+- **Sources:** search, social, ads, email, AI chatbots and other websites. All your sites are in one list, and a visitor who follows a link from one to another shows as one visit.
+- **Short links** for flyers and QR codes, with dates and campaign names.
+
+**For you**
+
+- **Weekly email report**, alerts, and a phone app with notifications. Nothing is sent on Shabbos and Yom Tov, by the times of your place.
+- **Compare with the same time in the Jewish year**, so Chanukah is compared with Chanukah.
+- **Tracking Health** says when something stops being recorded.
+- **Light and dark**, favorites, saved filters, keyboard shortcuts and your own dashboards.
+- **AI Analysis**, optional and off by default: Claude puts a journey or a period into words, with your own key.
 
 ## Claude adapts it to what you use
 
-In the WordPress version, donations are counted from GiveWP. On another donation or form tool, or not on WordPress? Tell Claude: "Adapt Chabad Stats to the donation and form tools we use." Keep a note of your changes, because an update can overwrite them.
+In the WordPress version, donations are counted from GiveWP. Any other donation system can report its gifts with a key ([how](SETUP.md#donations)). On another donation or form tool, or not on WordPress? Tell Claude: "Adapt Chabad Stats to the donation and form tools we use." Keep a note of your changes, because an update can overwrite them.
 
 ## Pictures
 
@@ -68,14 +88,17 @@ Details are in [SETUP.md](SETUP.md).
 ## Privacy and where data is stored
 
 - Visits are in your own database. Recordings are in a private folder on your server and are deleted after 30 days, unless you change that.
+- Which parts of pages were on screen is kept in detail for 90 days, then only as daily totals. [The whole list](SETUP.md#what-is-kept-and-for-how-long).
+- What people type is not in the recordings unless you change that. Passwords and card numbers never are.
 - Visits and recordings are not sent to an outside statistics service. City and provider are looked up on your server.
+- AI Analysis is off. If you turn it on, report totals or the steps of a visit go to Anthropic with your own key, never recordings, IP addresses, names or places. Costs shown are estimates.
 - The app loads its charts, map and replay player from public services when you open it.
 - Visitors whose browser asks not to be tracked are left out, unless you change that.
 - **Tell your visitors.** Say in your privacy policy that visits are recorded. The WordPress version suggests wording, and [SETUP.md](SETUP.md#without-wordpress) has it for the other one. Some places require consent first.
 
 ## Updating
 
-It doesn't update itself. Back up, then upload the new version the same way and choose **Replace current with uploaded**. Without WordPress, replace everything except `config.php` and `data/`, and leave any `chabad-stats-data-…` folder alone.
+It doesn't update itself. Back up, then upload the new version the same way and choose **Replace current with uploaded**. From 3.0 to 4.0, your records and settings stay, and the new tables are added by themselves. Without WordPress, replace everything except `config.php` and `data/`, and leave any `chabad-stats-data-…` folder alone.
 
 ## Help
 

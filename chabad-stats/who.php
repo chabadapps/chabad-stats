@@ -100,20 +100,29 @@ function cbv_r_click( WP_REST_Request $req ) {
 	return cbv_cors( new WP_REST_Response( array( 'ok' => 1 ), 200 ) );
 }
 
-/** A visit we have not seen before: keep labels attached (IP+device match → add the visitor id), then alerts. */
-function cbv_on_new_visit( $r ) {
-	$L   = cbv_labels();
+/** Whose visit is this? [label id, 'browser' | 'address' | 'network' | '']. The browser's own id is certain. The same address and kind of device is only possible
+ *  (a family, an office, a phone company share them): it is said as "Possibly …", and nothing that was chosen for the label is done to it silently. */
+function cbv_label_match( $r ) {
 	$idx = cbv_label_index();
-	$keys = array();
-	if ( $r['vid'] ) $keys[] = 'v:' . $r['vid'];
+	if ( $r['vid'] && isset( $idx[ 'v:' . $r['vid'] ] ) ) return array( $idx[ 'v:' . $r['vid'] ], 'browser' );
+	if ( isset( $idx[ 's:' . $r['sess'] ] ) ) return array( $idx[ 's:' . $r['sess'] ], 'browser' ); // the very session you named
 	$sig = cbv_ipsig( $r['ip'], $r['md'], $r['br'] );
-	if ( $sig ) $keys[] = $sig;
-	$lid = '';
-	foreach ( $keys as $k ) if ( isset( $idx[ $k ] ) ) { $lid = $idx[ $k ]; break; }
+	list( $sure, $maybe ) = cbv_label_by_address( $sig, $r['vid'] ); // data.php: certain only when the address itself was named on purpose ('ka') and this visit has no browser id either
+	return $sure ? array( $sure, 'address' ) : ( $maybe ? array( $maybe, 'network' ) : array( '', '' ) );
+}
+/** A visit we have not seen before: find its label, then alerts. A visit never adds a key to a label (4.0): only you do, by naming a visitor.
+ *  Noted on the label, apart from its keys: 'sg' = addresses + devices its known browsers came with, 'mb' (maybe) {browser: time} = browsers
+ *  that came with one of those, so the app can offer "Yes, this is them". */
+function cbv_on_new_visit( $r ) {
+	list( $lid, $r['lm'] ) = cbv_label_match( $r );
 	if ( $lid ) {
-		$changed = false;
-		foreach ( $keys as $k ) if ( ! isset( $idx[ $k ] ) ) { $L['l'][ $lid ]['k'][] = $k; $changed = true; }
-		if ( $changed ) { $L['l'][ $lid ]['k'] = array_slice( array_values( array_unique( $L['l'][ $lid ]['k'] ) ), -60 ); cbv_labels_save( $L ); }
+		$L = cbv_labels(); $l = &$L['l'][ $lid ];
+		if ( 'network' === $r['lm'] ) { if ( $r['vid'] ) { $l['mb'][ $r['vid'] ] = time(); $l['mb'] = array_slice( $l['mb'], -20, null, true ); cbv_labels_save( $L ); } }
+		elseif ( 'browser' === $r['lm'] ) {
+			$sig = cbv_ipsig( $r['ip'], $r['md'], $r['br'] );
+			if ( $sig && ! in_array( $sig, (array) $l['k'], true ) && ! in_array( $sig, (array) ( $l['sg'] ?? array() ), true ) ) { $l['sg'][] = $sig; $l['sg'] = array_slice( $l['sg'], -30 ); cbv_labels_save( $L ); }
+		}
+		unset( $l );
 	}
 	if ( function_exists( 'cbv_alert_check' ) ) cbv_alert_check( $r, $lid );
 	do_action( 'cbv_new_visit', $r, $lid );

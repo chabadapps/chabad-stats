@@ -3,7 +3,7 @@
  * Plugin Name: Chabad Stats
  * Plugin URI: https://www.chabadapps.com/stats/
  * Description: See who is visiting your websites, as it happens: visitor activity, session replays, heatmaps, traffic sources, links, weekly emails and a phone app. Everything stays on your own server.
- * Version: 3.0.0
+ * Version: 4.0.0
  * Requires at least: 6.0
  * Requires PHP: 8.0
  * Author: ChabadApps.com
@@ -14,19 +14,23 @@
  *   base.php     sites, options, data folder (shared with c.php)
  *   net.php      the visitor's address, place and provider (shared with c.php);  geoip.php  keeps the location files fresh
  *   collect.php  the collector;  c.php  its light door;  t.js  the tracker;  recorder.js  the replay + heatmap recorder
+ *   ping.php     stores how a page was used (shared with c.php)
  *   own.php      tables and the private data folder;  store.php  reads them;  data.php  builds visits, labels, totals
  *   apphost.php  the app on its own address (stats.yourdomain.org)
  *   front.php    the app at yoursite/stats and its sign-in;  setup.php  wp-admin → Chabad Stats → Sites & Setup
  *   api.php      REST routes cbv/v1/* for the app;  who.php  visit details and link clicks sent by t.js
  *   settings.php goals, visitor alerts, email reports, API keys, GiveWP donations
+ *   source.php   where visits come from;  calendar.php  Shabbos, Yom Tov and Hebrew dates;  health.php  Tracking Health
+ *   measure.php  person or program, active time;  intel.php  purpose, outcome and steps of a visit;  memory.php  visitor memory and notes
+ *   reports.php  issues, funnels, attention, content, speed, journeys, saved views;  ai.php  written explanations (optional, off)
  *   more.php     links, pixels, boards, Google Search Console;  share.php  shared replays and visitor logs
  *   push.php     notifications;  pwa.php  the installable app;  bots.php  bot counts;  geo.php  cities on the map
- *   app.js, app.css, settings.js   the app itself
+ *   app.js, intel.js, app.css, settings.js   the app itself
  */
 if ( ! defined( 'ABSPATH' ) ) exit;
 if ( defined( 'CBV_VER' ) ) return; // another copy of Chabad Stats is already running
 
-define( 'CBV_VER', '3.0.0' );
+define( 'CBV_VER', '4.0.0' );
 define( 'CBV_DIR', __DIR__ );
 define( 'CBV_FILE', __FILE__ );
 require_once __DIR__ . '/base.php';
@@ -135,7 +139,7 @@ register_activation_hook( __FILE__, function () {
 	cbv_install();
 } );
 register_deactivation_hook( __FILE__, function () {
-	foreach ( array( 'cbv_daily', 'cbv_alert_tick', 'cbv_report_tick', 'cbv_geoip_weekly', 'cbv_geoip_first', 'cbv_places_first' ) as $h ) wp_clear_scheduled_hook( $h );
+	foreach ( array( 'cbv_daily', 'cbv_alert_tick', 'cbv_report_tick', 'cbv_geoip_weekly', 'cbv_geoip_first', 'cbv_places_first', 'cbv_bots_hourly' ) as $h ) wp_clear_scheduled_hook( $h );
 } );
 add_action( 'init', function () {
 	if ( get_option( 'cbv_db' ) !== CBV_VER ) { cbv_data_make(); cbv_install(); }
@@ -170,16 +174,17 @@ add_action( 'rest_api_init', function () {
 } );
 
 /* ---------- the tracker on this WordPress site ---------- */
-function cbv_tag( $site ) {
+/** $private = a page where people type private things: only that it was used and for how long, no recording, clicks or forms. */
+function cbv_tag( $site, $private = false ) {
 	$s = cbv_sites_base()[ $site ] ?? null;
 	if ( ! $s ) return '';
-	return '<script defer src="' . esc_url( plugins_url( 't.js', CBV_FILE ) . '?ver=' . CBV_VER ) . '" data-cbs="' . esc_attr( $s['id'] ) . '" data-host="' . esc_attr( cbv_bare( $s['host'] ) ) . '" data-api="' . esc_url( rest_url( 'cbv/v1/' ) ) . '" data-gpc="' . ( cbv_opt( 'gpc' ) ? 1 : 0 ) . '" data-cfasync="false" data-no-optimize="1" data-no-defer="1" data-no-minify="1"></script>';
+	return '<script defer src="' . esc_url( plugins_url( 't.js', CBV_FILE ) . '?ver=' . CBV_VER ) . '" data-cbs="' . esc_attr( $s['id'] ) . '" data-host="' . esc_attr( cbv_bare( $s['host'] ) ) . '" data-api="' . esc_url( rest_url( 'cbv/v1/' ) ) . '" data-gpc="' . ( cbv_opt( 'gpc' ) ? 1 : 0 ) . '"' . ( $private ? ' data-cbs-mode="use"' : '' ) . ' data-cfasync="false" data-no-optimize="1" data-no-defer="1" data-no-minify="1"></script>';
 }
 add_action( 'wp_footer', function () {
 	if ( ! cbv_opt( 'auto' ) || is_preview() || is_customize_preview() ) return;
 	if ( cbv_opt( 'staff' ) && current_user_can( 'edit_posts' ) ) return;
 	$k = cbv_site_of_origin( home_url() );
-	if ( $k ) echo cbv_tag( $k ) . "\n";
+	if ( $k ) echo cbv_tag( $k, (bool) apply_filters( 'cbv_private_page', false ) ) . "\n";
 }, 5 );
 
 /* ---------- wp-admin → Chabad Stats ---------- */
@@ -201,6 +206,7 @@ add_action( 'admin_enqueue_scripts', function ( $hook ) {
 	wp_enqueue_style( 'cbv', $u . 'app.css', array(), filemtime( CBV_DIR . '/app.css' ) );
 	wp_enqueue_script( 'cbv-settings', $u . 'settings.js', array(), filemtime( CBV_DIR . '/settings.js' ), true );
 	wp_enqueue_script( 'cbv', $u . 'app.js', array( 'cbv-settings' ), filemtime( CBV_DIR . '/app.js' ), true );
+	wp_enqueue_script( 'cbv-intel', $u . 'intel.js', array( 'cbv' ), filemtime( CBV_DIR . '/intel.js' ), true );
 	wp_add_inline_script( 'cbv', 'var CBV = ' . wp_json_encode( cbv_boot( array( 'nonce' => wp_create_nonce( 'wp_rest' ), 'inAdmin' => 1 ) ) ) . ';', 'before' );
 } );
 add_filter( 'plugin_action_links_' . plugin_basename( __FILE__ ), function ( $l ) {
@@ -220,9 +226,9 @@ function cbv_boot( $extra ) {
 		'alone' => cbv_alone() ? 1 : 0,
 		'sites' => $sites,
 		'tz'    => CBV_TZ,
+		'ver'   => preg_replace( '/^(\d+\.\d+)\.0$/', '$1', CBV_VER ),
 		'first' => cbv_first_day(),
 		'keep'  => (int) cbv_opt( 'keep' ),
-		'skip'  => array_map( 'strtolower', (array) cbv_opt( 'skip_places' ) ),
 		'today' => wp_date( 'Y-m-d', null, cbv_tz() ),
 		'leaflet' => array( 'css' => 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css', 'js' => 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js' ),
 		'chart' => 'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js',
@@ -230,4 +236,4 @@ function cbv_boot( $extra ) {
 }
 function cbv_asset( $f ) { return plugin_dir_url( CBV_FILE ) . $f; }
 
-foreach ( array( 'own', 'store', 'data', 'api', 'who', 'geoip', 'geo', 'bots', 'settings', 'more', 'push', 'share', 'pwa', 'front', 'setup' ) as $cbv_f ) require_once __DIR__ . "/$cbv_f.php";
+foreach ( array( 'own', 'store', 'data', 'api', 'who', 'geoip', 'geo', 'bots', 'settings', 'more', 'push', 'share', 'pwa', 'measure', 'intel', 'memory', 'reports', 'ai', 'front', 'setup' ) as $cbv_f ) require_once __DIR__ . "/$cbv_f.php";

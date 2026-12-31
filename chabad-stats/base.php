@@ -32,6 +32,6 @@ function cbv_opt( $k ) { return cbv_opts()[ $k ] ?? null; }
 /** Private folder for recordings and day files, made by cbv_data_make() (own.php). A wp-config.php line define( 'CBV_DATA', '/path' ); wins. */
 if ( ! defined( 'CBV_DATA' ) ) define( 'CBV_DATA', (string) get_option( 'cbv_data_dir', '' ) ?: WP_CONTENT_DIR . '/chabad-stats-none' );
 
-function cbv_own_t() { global $wpdb; return array( 'hit' => $wpdb->prefix . 'cbv_hit', 'sess' => $wpdb->prefix . 'cbv_sess', 'heat' => $wpdb->prefix . 'cbv_heat' ); }
+function cbv_own_t() { global $wpdb; return array( 'hit' => $wpdb->prefix . 'cbv_hit', 'sess' => $wpdb->prefix . 'cbv_sess', 'heat' => $wpdb->prefix . 'cbv_heat', 'pg' => $wpdb->prefix . 'cbv_pg', 'sig' => $wpdb->prefix . 'cbv_sig', 'att' => $wpdb->prefix . 'cbv_att' ); }
 function cbv_uuid( $s ) { $s = is_scalar( $s ) ? strtolower( (string) $s ) : ''; return preg_match( '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $s ) ? $s : ''; }
 function cbv_vid( $s ) { $s = is_scalar( $s ) ? (string) $s : ''; return preg_match( '/^[A-Za-z0-9_-]{12,40}$/', $s ) ? $s : ''; }

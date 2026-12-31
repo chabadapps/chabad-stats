@@ -43,7 +43,9 @@ function cbv_site_remove( $k ) {
 	if ( ! isset( $b[ $k ] ) ) return false;
 	unset( $b[ $k ] );
 	update_option( 'cbv_sites', $b, true );
-	foreach ( array( cbv_own_t()['hit'], cbv_own_t()['sess'], cbv_own_t()['heat'], cbv_t()['v'], cbv_t()['c'] ) as $t ) $wpdb->delete( $t, array( 'site' => $k ) );
+	$o = cbv_own_t(); $x = $wpdb->prefix;
+	$wpdb->query( $wpdb->prepare( "DELETE m FROM {$x}cbv_mark m JOIN {$o['sess']} s ON s.visit = m.visit WHERE s.site = %s", $k ) ); // bookmarks have no site of their own
+	foreach ( array( $x . 'cbv_sum', $x . 'cbv_mem', $o['pg'], $o['sig'], $o['att'], $o['hit'], $o['sess'], $o['heat'], cbv_t()['v'], cbv_t()['c'] ) as $t ) $wpdb->delete( $t, array( 'site' => $k ) );
 	foreach ( array( 'days', 'replays', 'bots' ) as $d ) cbv_rmdir( CBV_DATA . "/$d/$k" );
 	delete_transient( 'cbv_projects' );
 	return true;
@@ -72,6 +74,24 @@ function cbv_own_install() {
   x int NOT NULL DEFAULT 0, y int NOT NULL DEFAULT 0, px int NOT NULL DEFAULT 0, py int NOT NULL DEFAULT 0, pw int NOT NULL DEFAULT 0, ph int NOT NULL DEFAULT 0, vw int NOT NULL DEFAULT 0, vh int NOT NULL DEFAULT 0, pct tinyint unsigned NOT NULL DEFAULT 0,
   PRIMARY KEY (id), KEY site_path_t (site, path(120), t) ) $c" );
 	cbv_own_upgrade();
+	$wpdb->query( "CREATE TABLE IF NOT EXISTS {$t['pg']} (
+  pv char(16) NOT NULL, site varchar(8) NOT NULL, visit char(36) NOT NULL, t0 bigint NOT NULL, path varchar(500) NOT NULL DEFAULT '', tab char(16) NOT NULL DEFAULT '', op char(16) NOT NULL DEFAULT '', nav varchar(8) NOT NULL DEFAULT '', ver varchar(12) NOT NULL DEFAULT '',
+  en int NOT NULL DEFAULT 0, vi int NOT NULL DEFAULT 0, el int NOT NULL DEFAULT 0, dp tinyint unsigned NOT NULL DEFAULT 0, ac int NOT NULL DEFAULT 0, hw tinyint unsigned NOT NULL DEFAULT 0, la bigint NOT NULL DEFAULT 0, ex tinyint NOT NULL DEFAULT 0,
+  vw int NOT NULL DEFAULT 0, ph int NOT NULL DEFAULT 0, lcp int NOT NULL DEFAULT -1, inp int NOT NULL DEFAULT -1, cls int NOT NULL DEFAULT -1, ttfb int NOT NULL DEFAULT -1, ld int NOT NULL DEFAULT -1, net varchar(10) NOT NULL DEFAULT '',
+  els text NULL, sp text NULL, att mediumtext NULL, PRIMARY KEY (pv), KEY visit (visit), KEY site_t (site, t0), KEY site_path_t (site, path(120), t0) ) $c" );
+	$wpdb->query( "CREATE TABLE IF NOT EXISTS {$t['sig']} (
+  id bigint unsigned NOT NULL AUTO_INCREMENT, site varchar(8) NOT NULL, visit char(36) NOT NULL, pv char(16) NOT NULL DEFAULT '', t bigint NOT NULL, kind varchar(10) NOT NULL, path varchar(500) NOT NULL DEFAULT '', info varchar(300) NOT NULL DEFAULT '',
+  PRIMARY KEY (id), UNIQUE KEY once (pv, kind, t), KEY visit (visit), KEY site_t (site, t) ) $c" );
+	$wpdb->query( "CREATE TABLE IF NOT EXISTS {$t['att']} (
+  k char(32) NOT NULL, site varchar(8) NOT NULL, d date NOT NULL, path varchar(500) NOT NULL DEFAULT '', ver varchar(12) NOT NULL DEFAULT '', el varchar(100) NOT NULL DEFAULT '', kind varchar(10) NOT NULL DEFAULT '', label varchar(80) NOT NULL DEFAULT '',
+  pvs int NOT NULL DEFAULT 0, seen int NOT NULL DEFAULT 0, expo int NOT NULL DEFAULT 0, act bigint NOT NULL DEFAULT 0, vis bigint NOT NULL DEFAULT 0, clk int NOT NULL DEFAULT 0, top int NOT NULL DEFAULT 0, h int NOT NULL DEFAULT 0,
+  PRIMARY KEY (k), KEY site_path_d (site, path(120), d) ) $c" );
+	// 4.0: page use, tabs, attention, signals. Only additions; nothing old is changed
+	$add = function ( $table, $col, $def ) use ( $wpdb ) { if ( ! $wpdb->get_var( "SHOW COLUMNS FROM $table LIKE '$col'" ) ) $wpdb->query( "ALTER TABLE $table ADD COLUMN $col $def" ); };
+	$add( $t['sess'], 'au', 'tinyint NOT NULL DEFAULT 0' );              // the browser itself said a program drives it
+	$add( $t['sess'], 'prev', "char(36) NOT NULL DEFAULT ''" );          // the visit on another of your sites this one was opened from, told by the link itself
+	$add( $t['hit'], 'pv', "char(16) NOT NULL DEFAULT ''" );             // the page view (and through it the tab) an event belongs to
+	if ( ! $wpdb->get_var( "SHOW INDEX FROM {$t['sess']} WHERE Key_name = 'vid'" ) ) $wpdb->query( "ALTER TABLE {$t['sess']} ADD KEY vid (vid)" );
 	if ( ! get_option( 'cbv_own_secret' ) ) update_option( 'cbv_own_secret', wp_generate_password( 48, false, false ), true );
 }
 

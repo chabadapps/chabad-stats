@@ -4,16 +4,17 @@
  * Two doors lead here, and the tracker uses whichever answers:
  *   c.php                         light: loads only WordPress's database part, not the theme or the plugins
  *   /wp-json/cbv/v1/c             the same through WordPress, for hosts that do not allow PHP files in the plugins folder to be opened
- * ?a=send = page view or event,  ?a=record = replay pieces and heatmap clicks.
+ * ?a=send = page view or event,  ?a=ping = how the page is being used (ping.php),  ?a=record = replay pieces and heatmap clicks.
  * Requests are sent as plain text, so a browser on one of your other sites needs no extra permission round.
  */
 if ( ! defined( 'ABSPATH' ) ) exit;
+require_once __DIR__ . '/ping.php';
 
 /** Returns [answer, http status]. */
 function cbv_collect( $act ) {
 	global $wpdb;
-	if ( 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) || ! in_array( $act, array( 'send', 'record' ), true ) ) return array( array( 'ok' => 0 ), 404 );
-	$raw = file_get_contents( 'php://input', false, null, 0, 'record' === $act ? 1600000 : 20000 );
+	if ( 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) || ! in_array( $act, array( 'send', 'record', 'ping' ), true ) ) return array( array( 'ok' => 0 ), 404 );
+	$raw = file_get_contents( 'php://input', false, null, 0, 'record' === $act ? 1600000 : ( 'ping' === $act ? 64000 : 20000 ) );
 	$b   = json_decode( (string) $raw, true );
 	$pl  = is_array( $b ) && is_array( $b['payload'] ?? null ) ? $b['payload'] : null;
 	$sites = cbv_sites_base();
@@ -34,7 +35,7 @@ function cbv_collect( $act ) {
 	$secret = (string) get_option( 'cbv_own_secret' );
 	if ( '' === $secret ) return array( array( 'ok' => 0 ), 503 );
 	$was = $wpdb->suppress_errors( true );
-	$r = 'record' === $act ? cbv_collect_record( $site, $b, $pl, $secret, $opt ) : cbv_collect_send( $site, $b, $pl, $secret, $opt, $ip, $ua );
+	$r = 'ping' === $act ? cbv_collect_ping( $site, $pl, $secret ) : ( 'record' === $act ? cbv_collect_record( $site, $b, $pl, $secret, $opt ) : cbv_collect_send( $site, $b, $pl, $secret, $opt, $ip, $ua ) );
 	$wpdb->suppress_errors( $was );
 	return $r;
 }
@@ -49,6 +50,24 @@ function cbv_key_read( $secret, $key ) {
 	if ( 2 !== count( $x ) || ! hash_equals( cbv_b64u( hash_hmac( 'sha256', $x[0], $secret, true ) ), $x[1] ) ) return null;
 	$p = json_decode( (string) base64_decode( strtr( $x[0], '-_', '+/' ) ), true );
 	return is_array( $p ) && ( $p['t'] ?? 0 ) > time() - 86400 ? $p : null;
+}
+
+/** What ping.php asks the database with: $run( sql with ? marks, args ) gives rows for a SELECT, the number of changed rows otherwise. */
+function cbv_run() {
+	return function ( $sql, array $args = array() ) {
+		global $wpdb;
+		foreach ( $args as $a ) $sql = preg_replace( '/\?/', is_int( $a ) ? '%d' : '%s', $sql, 1 );
+		if ( $args ) $sql = $wpdb->prepare( $sql, $args );
+		return 0 === strpos( ltrim( $sql ), 'SELECT' ) ? (array) $wpdb->get_results( $sql, ARRAY_A ) : (int) $wpdb->query( $sql );
+	};
+}
+/** The answer carries a key when the visit just turned out to be a real one: the tracker then asks WordPress to make its notification (cbv_push_real in push.php). */
+function cbv_real_answer( $secret, $visit, $yes ) { return array( array( 'ok' => 1 ) + ( $yes ? array( 'real' => array( 'v' => $visit, 'k' => cbv_real_key( $secret, $visit ) ) ) : array() ), 200 ); }
+
+/* ---------- how a page is being used ---------- */
+function cbv_collect_ping( $site, $pl, $secret ) {
+	global $wpdb;
+	return cbv_real_answer( $secret, cbv_uuid( $pl['visit'] ?? '' ), cbv_ping_store( $site, $pl, $wpdb->prefix, cbv_run() ) );
 }
 
 /* ---------- replay pieces + heatmap ---------- */
@@ -83,17 +102,24 @@ function cbv_collect_record( $site, $b, $pl, $secret, $opt ) {
 	if ( ! $t1 ) return array( array( 'ok' => 1 ), 200 );
 	$dir = CBV_DATA . '/replays/' . $site . '/' . gmdate( 'Y-m', (int) ( $now / 1000 ) );
 	if ( ! is_dir( $dir ) ) @mkdir( $dir, 0700, true );
+	/* One line of the file = one piece from one page in one tab. Every event carries tb (first 8 of the tab id), and the line's second event says
+	   which tab, page view and address: { type: 5, data: { tag: 'cbs:at', payload: { tab, pv, path } } }. Older recordings do not have them. */
+	$h16 = function ( $k ) use ( $pl ) { return is_string( $pl[ $k ] ?? null ) && preg_match( '/^[0-9a-f]{16}$/', $pl[ $k ] ) ? $pl[ $k ] : ''; };
+	if ( '' !== $h16( 'tab' ) ) {
+		$tb = substr( $h16( 'tab' ), 0, 8 );
+		foreach ( $ev as $j => $e ) if ( is_array( $e ) ) $ev[ $j ]['tb'] = $tb;
+		array_splice( $ev, 1, 0, array( array( 'type' => 5, 'timestamp' => $t0, 'tb' => $tb, 'data' => array( 'tag' => 'cbs:at', 'payload' => array( 'tab' => $h16( 'tab' ), 'pv' => $h16( 'pv' ), 'path' => cbv_cut( (string) parse_url( (string) ( $pl['url'] ?? '' ), PHP_URL_PATH ), 500 ) ) ) ) ) );
+	}
 	$gz = gzencode( json_encode( $ev, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE ) . "\n", 6 );
 	if ( false === @file_put_contents( "$dir/$visit.jsonl.gz", $gz, FILE_APPEND | LOCK_EX ) ) return array( array( 'ok' => 0 ), 500 );
 	$from = min( (int) $row['rp_t0'] ?: $t0, $t0 );
 	$wpdb->query( $wpdb->prepare( "UPDATE {$t['sess']} SET rp_t0 = %d, rp_ms = GREATEST(rp_ms, %d), rp_bytes = rp_bytes + %d WHERE visit = %s", $from, max( 0, $t1 - $from ), strlen( $gz ), $visit ) );
-	/* A real visit: at least 5 seconds of recording with signs of a person. Bots that stay longer make one scroll at most and leave.
-	   The answer then carries a key, and the tracker asks WordPress to make the notification (cbv_push_real in push.php). */
+	// a real visit: at least 5 seconds of recording with signs of a person. Bots that stay longer make one scroll at most and leave
 	if ( $acts ) $wpdb->query( $wpdb->prepare( "UPDATE {$t['sess']} SET rp_acts = rp_acts + %d WHERE visit = %s", $acts, $visit ) );
 	$rule = 'rp_ms >= 5000 AND ( rp_acts >= 2 OR views >= 2 OR ( rp_acts >= 1 AND rp_ms >= 30000 ) )';
 	$wpdb->query( $wpdb->prepare( "UPDATE {$t['sess']} SET person = 1 WHERE visit = %s AND person = 0 AND $rule", $visit ) );
 	$new = $wpdb->query( $wpdb->prepare( "UPDATE {$t['sess']} SET told = 1 WHERE visit = %s AND told = 0 AND $rule", $visit ) );
-	return array( array( 'ok' => 1 ) + ( 1 === $new ? array( 'real' => array( 'v' => $visit, 'k' => cbv_real_key( $secret, $visit ) ) ) : array() ), 200 );
+	return cbv_real_answer( $secret, $visit, 1 === $new );
 }
 
 /* ---------- page view / event ---------- */
@@ -104,30 +130,48 @@ function cbv_collect_send( $site, $b, $pl, $secret, $opt, $ip, $ua ) {
 	$vid   = cbv_vid( $pl['vid'] ?? '' );
 	$sess  = cbv_uuid_of( $site . '|' . ( $vid ?: $ip . '|' . $ua . '|' . gmdate( 'Y-m' ) ) );
 	$visit = cbv_uuid( $pl['visit'] ?? '' ) ?: cbv_uuid_of( $sess . '|' . floor( time() / 1800 ) );
+	$at    = $wpdb->get_var( $wpdb->prepare( "SELECT site FROM {$t['sess']} WHERE visit = %s", $visit ) );
+	if ( $at && $at !== $site ) $visit = cbv_uuid_of( $sess . '|' . floor( time() / 1800 ) ); // a visit of another of your sites is not added to
 	$name  = cbv_cut( preg_replace( '/[^\w .:\/-]/u', '', (string) ( $pl['name'] ?? '' ) ), 60 );
 	$url   = (string) ( $pl['url'] ?? '/' );
 	$up    = cbv_cut( (string) parse_url( $url, PHP_URL_PATH ) ?: '/', 500 );
-	$uq    = cbv_cut( (string) parse_url( $url, PHP_URL_QUERY ), 500 );
+	$uq    = cbv_cut( cbv_clean_query( (string) parse_url( $url, PHP_URL_QUERY ) ), 500 );
 	$ref   = (string) ( $pl['referrer'] ?? '' );
 	$rd = ''; $rp = ''; $rq = '';
 	if ( preg_match( '#^https?://#i', $ref ) ) {
 		$rd = cbv_cut( cbv_bare( parse_url( $ref, PHP_URL_HOST ) ), 190 );
 		$rp = cbv_cut( (string) parse_url( $ref, PHP_URL_PATH ), 500 );
-		$rq = cbv_cut( (string) parse_url( $ref, PHP_URL_QUERY ), 500 );
+		$rq = cbv_cut( cbv_clean_query( (string) parse_url( $ref, PHP_URL_QUERY ) ), 500 );
 	}
 	$title = cbv_cut( (string) ( $pl['title'] ?? '' ), 300 );
-	$data  = isset( $pl['data'] ) && is_array( $pl['data'] ) ? cbv_cut( json_encode( $pl['data'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ), 2000 ) : '';
+	$d     = is_array( $pl['data'] ?? null ) ? $pl['data'] : array();
+	unset( $d['via'] ); // only this server may say that it reported a gift
+	if ( 0 === strpos( $name, 'donation' ) ) $d = array( 'via' => 'browser' ) + $d;
+	$data  = $d ? cbv_cut( json_encode( $d, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ), 2000 ) : '';
 	$view  = '' === $name ? 1 : 0;
+	$pv    = is_string( $pl['pv'] ?? null ) && preg_match( '/^[0-9a-f]{16}$/', $pl['pv'] ) ? $pl['pv'] : '';
+	if ( ! $view && cbv_event_seen( $visit, $name, $d, $wpdb->prefix, cbv_run(), $now ) ) return array( array( 'ok' => 1, 'dup' => 1 ), 200 );
 	list( $br, $os, $dv, $screen ) = cbv_device( $ua, (string) ( $pl['screen'] ?? '' ) );
 	$lang  = cbv_cut( preg_replace( '/[^A-Za-z0-9-]/', '', (string) ( $pl['language'] ?? '' ) ), 12 );
 	list( $cc, $rg, $ct ) = cbv_where( $ip );
 	$ok = $wpdb->query( $wpdb->prepare( "INSERT INTO {$t['sess']} (visit, site, sess, vid, t0, t1, views, browser, os, device, screen, lang, cc, rg, ct, ip) VALUES (%s,%s,%s,%s,%d,%d,%d,%s,%s,%s,%s,%s,%s,%s,%s,%s)
 		ON DUPLICATE KEY UPDATE t1 = VALUES(t1), views = views + VALUES(views)", $visit, $site, $sess, $vid, $now, $now, $view, $br, $os, $dv, $screen, $lang, $cc, $rg, $ct, $ip ) );
-	$ok2 = $wpdb->query( $wpdb->prepare( "INSERT INTO {$t['hit']} (site, sess, visit, t, type, path, query, title, rd, rp, rq, name, data) VALUES (%s,%s,%s,%d,%d,%s,%s,%s,%s,%s,%s,%s,%s)",
-		$site, $sess, $visit, $now, $view ? 1 : 2, $up, $uq, $title, $rd, $rp, $rq, $name, $data ) );
-	if ( ! $opt['replay'] ) $wpdb->query( $wpdb->prepare( "UPDATE {$t['sess']} SET person = 1 WHERE visit = %s AND person = 0", $visit ) ); // nothing is recorded, so nothing to judge by
+	$row = array( 'site' => $site, 'sess' => $sess, 'visit' => $visit, 't' => $now, 'type' => $view ? 1 : 2, 'path' => $up, 'query' => $uq, 'title' => $title, 'rd' => $rd, 'rp' => $rp, 'rq' => $rq, 'name' => $name, 'data' => $data );
+	$ok2 = $wpdb->insert( $t['hit'], $row + array( 'pv' => $pv ) );
+	if ( false === $ok2 ) $ok2 = $wpdb->insert( $t['hit'], $row ); // the files are newer than the tables for a moment, right after an update
+	// opened from another of your sites: the link itself carried the earlier visit's id. Kept only when that visit really exists, on another site, within the last 30 minutes
+	$prev = $view ? cbv_uuid( $pl['prev'] ?? '' ) : '';
+	if ( $prev && $prev !== $visit ) cbv_run()( "UPDATE {$t['sess']} a JOIN {$t['sess']} b ON b.visit = ? AND b.site <> a.site AND b.t0 <= a.t0 AND b.t1 > ? SET a.prev = b.visit WHERE a.visit = ? AND a.prev = ''", array( $prev, $now - 1800000, $visit ) );
+	if ( ! $opt['replay'] && $view && '' === $pv ) $wpdb->query( $wpdb->prepare( "UPDATE {$t['sess']} SET person = 1 WHERE visit = %s AND person = 0", $visit ) ); // an older copy of the tracker, and nothing is recorded: nothing to judge by
 	if ( false === $ok || false === $ok2 ) return array( array( 'ok' => 0 ), 500 );
-	return array( array( 'ok' => 1, 'key' => cbv_key_make( $secret, $site, $visit ), 'sessionId' => $sess, 'visitId' => $visit,
+	$more = array();
+	if ( $view ) { // the tracker learns with the answer to a page view: parts of pages you named under Success points, and your other sites (a link to them carries this visit along)
+		$su = array_values( (array) ( ( (array) get_option( 'cbv_success', array() ) )[ $site ] ?? array() ) );
+		if ( $su ) $more['su'] = $su;
+		$hosts = array(); foreach ( cbv_sites_base() as $k => $x ) if ( $k !== $site ) $hosts[] = cbv_bare( $x['host'] );
+		if ( $hosts ) $more['own'] = $hosts;
+	}
+	return array( $more + array( 'ok' => 1, 'key' => cbv_key_make( $secret, $site, $visit ), 'sessionId' => $sess, 'visitId' => $visit,
 		'rec' => array( 'replay' => (int) $opt['replay'], 'heat' => (int) $opt['heat'], 'mask' => $opt['inputs'], 'block' => (string) $opt['block'] ) ), 200 );
 }
 

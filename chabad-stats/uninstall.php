@@ -10,5 +10,5 @@ if ( $cbv_d && preg_match( '#/chabad-stats-data-[a-z0-9]{16}$#', $cbv_d ) && is_
 	foreach ( $cbv_i as $cbv_f ) { if ( $cbv_f->isDir() && ! $cbv_f->isLink() ) @rmdir( $cbv_f->getPathname() ); else @unlink( $cbv_f->getPathname() ); }
 	@rmdir( $cbv_d );
 }
-foreach ( array( 'hit', 'sess', 'heat', 'visit', 'click', 'geo', 'link', 'lhit', 'push_q' ) as $cbv_t ) $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}cbv_$cbv_t" );
+foreach ( array( 'hit', 'sess', 'heat', 'visit', 'click', 'geo', 'link', 'lhit', 'push_q', 'pg', 'sig', 'att', 'sum', 'mem', 'mark', 'ai' ) as $cbv_t ) $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}cbv_$cbv_t" );
 $wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name LIKE 'cbv\\_%' OR option_name LIKE '\\_transient\\_cbv\\_%' OR option_name LIKE '\\_transient\\_timeout\\_cbv\\_%'" );

@@ -71,9 +71,9 @@ function cbv_front_app( $extra ) {
 <?php cbv_pwa_head(); ?>
 <link rel="icon" href="<?php echo esc_url( $u . 'icon.svg?v=3' ); ?>" type="image/svg+xml">
 <link rel="stylesheet" href="<?php echo esc_url( $u . 'app.css?ver=' . filemtime( CBV_DIR . '/app.css' ) ); ?>">
-<style>html,body{margin:0;background:#e9eef5}@media (prefers-color-scheme:dark){html,body{background:#15181d}}</style>
+<script>/* light or dark: as chosen under Settings → Display, else as on the device */(function(){var r=document.documentElement,q=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)'),t='auto';try{t=(JSON.parse(localStorage.getItem('cbv_prefs')||'{}')||{}).theme||'auto';}catch(e){}if(t==='dark'||(t!=='light'&&q&&q.matches))r.classList.add('cbv-dark');})();</script>
+<style>html,body{margin:0;background:#e9eef5}html.cbv-dark,html.cbv-dark body{background:#15181d;color-scheme:dark}</style>
 </head><body class="cbv-front">
-<?php  ?>
 <style>
 #cbv-splash{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;background:#e9eef5;color:#1b4580;font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;transition:opacity .25s}
 #cbv-splash.out{opacity:0;pointer-events:none}
@@ -84,14 +84,15 @@ function cbv_front_app( $extra ) {
 #cbv-splash i::after{content:"";position:absolute;top:0;bottom:0;left:-40%;width:40%;border-radius:2px;background:#2e6fd0;animation:cbv-splashk 1.1s ease-in-out infinite}
 @keyframes cbv-splashk{to{left:100%}}
 #cbv-splash small{position:absolute;left:0;right:0;bottom:calc(18px + env(safe-area-inset-bottom,0px));color:#5f6b7a;font-size:12px;opacity:.8}
-@media (prefers-color-scheme:dark){#cbv-splash{background:#15181d;color:#e8eaed}#cbv-splash span,#cbv-splash small{color:#9aa0a6}#cbv-splash i{background:#2c3440}#cbv-splash i::after{background:#8ab4f8}}
+.cbv-dark #cbv-splash{background:#15181d;color:#e8eaed}.cbv-dark #cbv-splash span,.cbv-dark #cbv-splash small{color:#9aa0a6}.cbv-dark #cbv-splash i{background:#2c3440}.cbv-dark #cbv-splash i::after{background:#8ab4f8}
 </style>
-<div id="cbv-splash" role="status"><img src="<?php echo esc_url( $u . 'icon.svg?v=3' ); ?>" alt=""><b>Chabad Stats</b><span>Gathering your visitors…</span><i></i><small><?php echo esc_html( get_bloginfo( 'name' ) ); ?></small></div>
+<div id="cbv-splash" role="status"><img src="<?php echo esc_url( $u . 'icon.svg?v=3' ); ?>" alt=""><b>Chabad Stats</b><span>Gathering your visitors…</span><i></i><small><?php echo esc_html( get_bloginfo( 'name' ) ); ?><br>Version <?php echo esc_html( preg_replace( '/^(\d+\.\d+)\.0$/', '$1', CBV_VER ) ); ?></small></div>
 <script>(function(){var s=document.getElementById('cbv-splash'),t0=Date.now();function done(){if(!s)return;var x=s;s=null;x.className='out';setTimeout(function(){x.remove();},300);}var iv=setInterval(function(){var h=document.querySelector('.cbv-head');if((h&&!/Loading/.test(h.textContent))||Date.now()-t0>10000){clearInterval(iv);done();}},80);})();</script>
 <div id="cbv-app" class="cbv"><div class="cbv-loading">Loading visitors…</div></div>
 <script>var CBV = <?php echo wp_json_encode( cbv_boot( $extra ) ); ?>;</script>
 <script src="<?php echo esc_url( $u . 'settings.js?ver=' . filemtime( CBV_DIR . '/settings.js' ) ); ?>"></script>
 <script src="<?php echo esc_url( $u . 'app.js?ver=' . filemtime( CBV_DIR . '/app.js' ) ); ?>"></script>
+<script src="<?php echo esc_url( $u . 'intel.js?ver=' . filemtime( CBV_DIR . '/intel.js' ) ); ?>"></script>
 </body></html>
 <?php
 	exit;

@@ -14,6 +14,10 @@ add_action( 'admin_post_cbv_setup', function () {
 	elseif ( 'remove' === $do ) $m = cbv_site_remove( sanitize_key( $p['site'] ?? '' ) ) ? 'removed' : 'badsite';
 	elseif ( 'geo' === $do ) { wp_schedule_single_event( time() - 1, 'cbv_geoip_first' ); if ( ! get_option( 'cbv_geo_ok' ) ) wp_schedule_single_event( time(), 'cbv_places_first' ); spawn_cron(); $m = 'geo'; }
 	elseif ( 'host' === $do && ! cbv_alone() ) $m = cbv_app_host_save( $p );
+	elseif ( 'giftkey' === $do ) { // the key a donation system reports gifts with: kept as a hash, shown once
+		if ( empty( $p['off'] ) ) { $k = 'cbg_' . wp_generate_password( 40, false, false ); update_option( 'cbv_gift_key', hash( 'sha256', $k ), false ); set_transient( 'cbv_gift_key_once_' . get_current_user_id(), $k, 5 * MINUTE_IN_SECONDS ); $m = 'giftkey'; }
+		else { delete_option( 'cbv_gift_key' ); $m = 'giftoff'; }
+	}
 	elseif ( 'save' === $do ) {
 		$o = cbv_opts();
 		foreach ( cbv_alone() ? array( 'replay', 'heat', 'gpc', 'geo' ) : array( 'replay', 'heat', 'auto', 'staff', 'gpc', 'geo', 'editors', 'wipe' ) as $k ) $o[ $k ] = empty( $p[ $k ] ) ? 0 : 1;
@@ -49,7 +53,9 @@ function cbv_checks() {
 	$https = 'https' === parse_url( home_url(), PHP_URL_SCHEME );
 	if ( ! $https ) $c[] = array( 0, 'The website’s address does not start with https://. The phone app and notifications need it.' );
 	$z = (string) get_option( 'timezone_string' );
-	$c[] = array( $z ? 1 : 0, $z ? 'Time zone: ' . esc_html( $z ) . '.' : 'Choose your <b>city</b> as the time zone ' . ( cbv_alone() ? 'below' : 'under <a href="' . esc_url( admin_url( 'options-general.php' ) ) . '">Settings → General</a>' ) . ', so days, reports and Shabbat follow your clock.' );
+	$c[] = array( $z ? 1 : 0, $z ? 'Time zone: ' . esc_html( $z ) . '.' : 'Choose your <b>city</b> as the time zone ' . ( cbv_alone() ? 'below' : 'under <a href="' . esc_url( admin_url( 'options-general.php' ) ) . '">Settings → General</a>' ) . ', so days, reports and Shabbos follow your clock.' );
+	$pl = (array) get_option( 'cbv_place', array() );
+	$c[] = array( empty( $pl['on'] ) ? 2 : 1, empty( $pl['on'] ) ? 'Enter your place in the app, under <a href="' . esc_url( cbv_app_url( 'settings' ) ) . '">Settings</a>, for exact Shabbos and Yom Tov times. Until then nothing is sent from Friday 1 PM until Saturday midnight, and the same around Yom Tov.' : 'Shabbos and Yom Tov times: ' . esc_html( (string) ( $pl['name'] ?? '' ) ) . '.' );
 	if ( cbv_opt( 'geo' ) ) {
 		$have = is_file( cbv_geo_file( 'city' ) ) && is_file( cbv_geo_file( 'asn' ) );
 		$st   = (array) get_option( 'cbv_geoip_state', array() );
@@ -64,7 +70,7 @@ function cbv_checks() {
 
 function cbv_setup_page() {
 	$o = cbv_opts();
-	$msg = array( 'saved' => 'Saved.', 'hoston' => 'Chabad Stats now has its own address. Open it and install the phone app from there.', 'hostoff' => 'Chabad Stats is back on the website’s address.', 'hostbad' => 'That is not a usable address. It must be different from the website’s, like stats.yourdomain.org.', 'hostfail' => 'That address does not reach this website yet, so nothing was changed. Check that the subdomain uses the same folder, has HTTPS, and that its DNS record exists (it can take an hour).', 'added' => 'Site added. Put its tag on that site (below).', 'removed' => 'The site and everything recorded for it were deleted.', 'badsite' => 'That address could not be used, or the site is already on the list.', 'badslug' => 'Saved, but that address is already used by a page on this website. The app stays where it was.', 'geo' => 'The download has started. Look again in a few minutes.' )[ sanitize_key( $_GET['m'] ?? '' ) ] ?? '';
+	$msg = array( 'saved' => 'Saved.', 'giftkey' => 'A new gift key was made. It is below, under Donations. An older key no longer works.', 'giftoff' => 'The gift key was removed. Gifts sent with it are no longer accepted.', 'hoston' => 'Chabad Stats now has its own address. Open it and install the phone app from there.', 'hostoff' => 'Chabad Stats is back on the website’s address.', 'hostbad' => 'That is not a usable address. It must be different from the website’s, like stats.yourdomain.org.', 'hostfail' => 'That address does not reach this website yet, so nothing was changed. Check that the subdomain uses the same folder, has HTTPS, and that its DNS record exists (it can take an hour).', 'added' => 'Site added. Put its tag on that site (below).', 'removed' => 'The site and everything recorded for it were deleted.', 'badsite' => 'That address could not be used, or the site is already on the list.', 'badslug' => 'Saved, but that address is already used by a page on this website. The app stays where it was.', 'geo' => 'The download has started. Look again in a few minutes.' )[ sanitize_key( $_GET['m'] ?? '' ) ] ?? '';
 	$form = function ( $do ) { echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="cbv_setup"><input type="hidden" name="do" value="' . esc_attr( $do ) . '">'; wp_nonce_field( 'cbv_setup' ); };
 	$chk  = function ( $k, $text ) use ( $o ) { echo '<label style="display:block;margin:6px 0"><input type="checkbox" name="' . esc_attr( $k ) . '" value="1"' . checked( ! empty( $o[ $k ] ), true, false ) . '> ' . $text . '</label>'; };
 	$alone = cbv_alone();
@@ -79,7 +85,7 @@ function cbv_setup_page() {
 
 	echo '<h2 style="margin-top:28px">Your sites</h2>';
 	foreach ( $sites as $k => $s ) {
-		echo '<div class="card" style="max-width:none;margin-top:10px"><h3 style="margin:.4em 0">' . esc_html( $s['name'] ) . ( $s['name'] !== cbv_bare( $s['host'] ) ? ' <small style="font-weight:400;color:#646970">' . esc_html( $s['host'] ) . '</small>' : '' ) . '</h3>';
+		echo '<div class="card" style="max-width:none;margin-top:10px"><h3 style="margin:.4em 0">' . esc_html( $s['name'] ) . ( $s['name'] !== cbv_bare( $s['host'] ) ? ' <small style="font-weight:400;color:#646970">' . esc_html( $s['host'] ) . '</small>' : '' ) . ' <small style="font-weight:400;color:#646970">key: <code>' . esc_html( $k ) . '</code></small></h3>';
 		if ( $k === $own ) echo '<p>' . ( $o['auto'] ? 'This website. The tracker is put on its pages for you.' : 'This website. Automatic recording is off (below), so its pages need this tag:' ) . '</p>';
 		else echo '<p>Paste this before <code>&lt;/body&gt;</code> on every page of ' . esc_html( $s['host'] ) . ' (in the footer template, or a “footer code” box):</p>';
 		if ( $k !== $own || ! $o['auto'] ) echo '<textarea readonly rows="4" class="large-text code" onclick="this.select()">' . esc_textarea( cbv_tag( $k ) ) . '</textarea>';
@@ -99,17 +105,18 @@ function cbv_setup_page() {
 	$chk( 'replay', 'Session replays' );
 	$chk( 'heat', 'Heatmaps (clicks and how far people scroll)' );
 	echo '<p><label>What replays show of forms<br><select name="inputs">';
-	foreach ( array( 'hide' => 'Nothing that is typed (recommended)', 'show' => 'What is typed, but never passwords', 'strict' => 'Hide all text on the page' ) as $v => $t ) echo '<option value="' . $v . '"' . selected( $o['inputs'], $v, false ) . '>' . esc_html( $t ) . '</option>';
+	foreach ( array( 'hide' => 'Nothing that is typed (recommended)', 'show' => 'What is typed, but never passwords, codes or card numbers', 'strict' => 'Hide all text on the page' ) as $v => $t ) echo '<option value="' . $v . '"' . selected( $o['inputs'], $v, false ) . '>' . esc_html( $t ) . '</option>';
 	echo '</select></label></p><p><label>Never record these parts of a page (CSS selector, optional)<br><input name="block" class="regular-text code" value="' . esc_attr( $o['block'] ) . '" placeholder=".private, #member-list"></label></p>';
 	echo '<p><label>Keep recordings for <input type="number" name="keep" min="1" max="365" value="' . (int) $o['keep'] . '" style="width:70px"> days</label></p>';
 	$chk( 'geo', 'Look up city and internet provider (files from <a href="https://db-ip.com" target="_blank" rel="noopener">DB-IP</a>, kept on this server; nothing about visitors is sent out)' );
 	echo '<p><label>Never record these IP addresses (one per line)<br><textarea name="skip_ips" rows="3" class="regular-text code">' . esc_textarea( implode( "\n", $o['skip_ips'] ) ) . '</textarea></label><br><span class="description">Yours right now: ' . esc_html( cbv_ip_real() ) . '</span></p>';
-	echo '<p><label>Leave visits from these places out of the lists and notifications (country codes or cities, with commas)<br><input name="skip_places" class="regular-text" value="' . esc_attr( implode( ', ', $o['skip_places'] ) ) . '" placeholder="CN, Ashburn"></label><br><span class="description">For places that only send you bots. They still count in the totals.</span></p>';
+	echo '<p><label>Leave visits from these places out of the lists and notifications (country codes or cities, with commas)<br><input name="skip_places" class="regular-text" value="' . esc_attr( implode( ', ', $o['skip_places'] ) ) . '" placeholder="Country codes or cities"></label><br><span class="description">For places that only send you bots. They still count in the totals.</span></p>';
 	if ( $alone ) {
 		$z = (string) get_option( 'timezone_string' );
 		echo '<h2 style="margin-top:28px">The app</h2><p><label>Name of your Chabad house<br><input name="org" class="regular-text" value="' . esc_attr( get_bloginfo( 'name' ) ) . '"></label></p><p><label>Time zone<br><select name="tz">';
 		foreach ( timezone_identifiers_list() as $x ) echo '<option' . selected( $z, $x, false ) . '>' . esc_html( $x ) . '</option>';
 		echo '</select></label></p><p><button class="button button-primary">Save</button></p></form>';
+		cbv_gift_key_form( $form, $alone );
 		echo '<h2 style="margin-top:28px">Tell your visitors</h2><p>Say in your privacy policy that visits are recorded. You can use this:</p><textarea readonly rows="5" class="large-text" onclick="this.select()">' . esc_textarea( cbv_policy_text() ) . '</textarea><p>Some places require consent before recording; if yours does, let your consent tool load the tag after the visitor agrees.</p></div>';
 		return;
 	}
@@ -117,12 +124,21 @@ function cbv_setup_page() {
 	$chk( 'editors', 'Editors may open Chabad Stats too (administrators always can)' );
 	$chk( 'wipe', 'Delete everything recorded if this plugin is ever deleted' );
 	echo '<p><button class="button button-primary">Save</button></p></form>';
+	cbv_gift_key_form( $form, $alone );
 	cbv_app_host_form( $form );
 	echo '<h2 style="margin-top:28px">Tell your visitors</h2><p>Say in your privacy policy that visits are recorded. Suggested wording is in <a href="' . esc_url( admin_url( 'options-privacy.php?tab=policyguide' ) ) . '">Settings → Privacy → Policy Guide</a>. Some places require consent before recording; if yours does, switch off automatic recording and let your consent tool load the tag.</p></div>';
 }
 
+/** The key another donation system reports gifts with. Shown right after it is made, and never again. */
+function cbv_gift_key_form( $form, $alone ) {
+	$on = (bool) get_option( 'cbv_gift_key' ); $once = (string) get_transient( 'cbv_gift_key_once_' . get_current_user_id() ); if ( $once ) delete_transient( 'cbv_gift_key_once_' . get_current_user_id() );
+	echo '<h2 style="margin-top:28px">Donations from another system</h2><p>' . ( $alone ? '' : 'GiveWP gifts are counted by themselves. ' ) . 'Another donation system can report each completed gift from its own server to <code>' . esc_html( rest_url( 'cbv/v1/api/gift' ) ) . '</code> with a gift key. The setup guide shows how. Never put the key in a web page.</p>';
+	if ( $once ) echo '<p><strong>Your gift key, shown only this once:</strong><br><input readonly class="large-text code" value="' . esc_attr( $once ) . '" onclick="this.select()"></p>';
+	$form( 'giftkey' ); echo '<p>' . ( $on ? 'A gift key is in use. ' : '' ) . '<button class="button">' . ( $on ? 'Make a new key' : 'Make a gift key' ) . '</button>' . ( $on ? ' <button class="button" name="off" value="1">Remove the key</button>' : '' ) . '</p></form>';
+}
+
 /** Suggested words for the privacy policy. */
-function cbv_policy_text() { return 'We keep our own records of visits to this website: the pages viewed, the link that brought you here, your device and browser, your IP address and the city it points to. ' . ( cbv_opt( 'replay' ) ? 'We may also record how a page is used (scrolling, clicks and movements) so we can improve it. ' : '' ) . 'These records are kept on our own server and are not sold or given to advertisers.'; }
+function cbv_policy_text() { return 'We keep our own records of visits to this website: the pages viewed, the link that brought you here, your device and browser, your IP address and the city it points to. ' . 'We measure how long a page is used and which parts of it are on screen. ' . ( cbv_opt( 'replay' ) ? 'We may also record how a page is used (scrolling, clicks and movements) so we can improve it. ' . ( 'show' === cbv_opt( 'inputs' ) ? 'What is typed into forms can be part of that, but never passwords or card numbers. ' : 'What is typed into forms is not recorded. ' ) : '' ) . 'These records are kept on our own server and are not sold or given to advertisers.'; }
 add_action( 'admin_init', function () {
 	if ( function_exists( 'wp_add_privacy_policy_content' ) ) wp_add_privacy_policy_content( 'Chabad Stats', '<p>' . cbv_policy_text() . '</p>' );
 } );

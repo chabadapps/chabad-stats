@@ -129,6 +129,12 @@ h1 { margin: 0; font-size: 16px; font-weight: 600; color: #fff; }
 .stage { width: 100%; min-height: 240px; display: flex; justify-content: center; }
 .msg { align-self: center; color: #bdc1c6; text-align: center; padding: 60px 10px; font-size: 15px; }
 .pages { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 10px; font-size: 12px; color: #9aa0a6; }
+.pages button { background: none; border: 0; padding: 2px 0; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.pages button:hover { color: #fff; text-decoration: underline; }
+.tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 12.5px; color: #bdc1c6; }
+.tabs[hidden] { display: none; }
+.tabs button { height: 28px; padding: 0 12px; border-radius: 14px; border: 1px solid #5f6368; background: none; color: #e8eaed; font: inherit; cursor: pointer; }
+.tabs button.on { background: #2e6fd0; border-color: #2e6fd0; }
 .foot { margin: 14px 0 0; font-size: 12px; color: #80868b; }
 .rr-player { box-shadow: none !important; background: #fff !important; border-radius: 6px; }
 .rr-controller { background: #2a2b2e !important; color: #e8eaed; border-radius: 0 0 6px 6px !important; }
@@ -164,8 +170,9 @@ h1 { margin: 0; font-size: 16px; font-weight: 600; color: #fff; }
 <?php if ( ! $sh ) : ?>
 <div class="stage"><div class="msg">This recording is not shared any more.</div></div>
 <?php else : ?>
+<div class="tabs" id="tabs" hidden></div>
 <div class="stage" id="stage"><div class="msg">Loading the recording…</div></div>
-<div class="pages"><?php foreach ( (array) $sh['pages'] as $p ) echo '<span>' . esc_html( wp_date( 'g:i:s a', (int) ( $p[0] / 1000 ), $tz ) . ' ' . $p[1] ) . '</span>'; ?></div>
+<div class="pages"><?php foreach ( (array) $sh['pages'] as $p ) echo '<button type="button" data-t="' . (int) $p[0] . '" title="Play from here">' . esc_html( wp_date( 'g:i:s a', (int) ( $p[0] / 1000 ), $tz ) . ' ' . $p[1] ) . '</button>'; ?></div>
 <p class="foot">A recording of one visit, shared from Chabad Stats. <?php if ( 'show' !== cbv_opt( 'inputs' ) ) echo 'What the visitor typed is not shown.'; ?></p>
 <script src="https://unpkg.com/rrweb-player@2.1.7/dist/rrweb-player.umd.min.cjs"></script>
 <script>
@@ -177,15 +184,31 @@ h1 { margin: 0; font-size: 16px; font-weight: 600; color: #fff; }
 		var parts = {}, out = [];
 		ev.forEach(function (e) {
 			if (e && e.type === 'cbs:part' && e.data) {
-				var d = e.data, p = parts[d.id] = parts[d.id] || { n: 0, a: [] };
+				var d = e.data, key = (e.tb || '') + '|' + d.id, p = parts[key] = parts[key] || { n: 0, a: [] };
 				if (p.a[d.index] == null) { p.a[d.index] = d.value; p.n++; }
-				if (p.n === d.total) { try { out.push(JSON.parse(p.a.join(''))); } catch (x) {} delete parts[d.id]; }
+				if (p.n === d.total) { try { var one = JSON.parse(p.a.join('')); if (e.tb) one.tb = e.tb; out.push(one); } catch (x) {} delete parts[key]; } // the whole event belongs to the tab of its pieces
 			} else if (e) out.push(e);
 		});
 		out.sort(function (x, y) { return x.timestamp - y.timestamp; });
 		return out;
 	}
-	/* drag the scrub bar, by finger or mouse */
+	/* tabs that were open at the same time are separate pictures on one clock; one after the other they are one picture */
+	function lanes(ev) { // each lane has .tb (its tabs) and .at: [time, page view id, path, tab], from the recorder's own notes ("cbs:at"), which the player must not get
+		var by = {}, order = [], AT = [], rest = [];
+		ev.forEach(function (e) {
+			if (e.type === 5 && e.data && e.data.tag === 'cbs:at') { var q = e.data.payload || {}; AT.push([e.timestamp, String(q.pv || ''), String(q.path || ''), e.tb || '']); return; }
+			var k = e.tb || ''; rest.push(e); if (!by[k]) { by[k] = []; order.push(k); } by[k].push(e);
+		});
+		var byT = function (a, b) { return a.timestamp - b.timestamp; }, snap = function (a) { return a.length > 1 && a.some(function (e) { return e.type === 2; }); };
+		if (by[''] && order.length > 1 && !by[''].some(function (e) { return e.type === 2; })) { var k0 = order.filter(function (k) { return k; })[0]; by[k0] = by[k0].concat(by['']).sort(byT); delete by['']; order = order.filter(function (k) { return k; }); }
+		var L = order.filter(function (k) { return snap(by[k]); }).map(function (k) { return { k: k, a: by[k] }; }).sort(function (a, b) { return byT(a.a[0], b.a[0]); }), out = [];
+		L.forEach(function (x) { var l = out.filter(function (o) { return o[o.length - 1].timestamp <= x.a[0].timestamp; })[0]; if (l) { Array.prototype.push.apply(l, x.a); l.tb.push(x.k); } else { l = x.a.slice(); l.tb = [x.k]; out.push(l); } });
+		if (!out.length) { rest.tb = order; out = [rest]; }
+		out.forEach(function (l) { l.at = AT.filter(function (a) { return l.tb.indexOf(a[3]) >= 0; }).sort(function (a, b) { return a[0] - b[0]; }).filter(function (a, i, z) { return !i || z[i - 1][1] !== a[1]; }); });
+		return out;
+	}
+	/* drag the scrub bar, by finger or mouse. The library only takes a click on its thin line, and not even that while it
+	   fast-forwards over a quiet stretch; so the whole strip around the line is ours, and its own click is stopped. */
 	function scrub(player, box) {
 		var bar = box.querySelector('.rr-progress');
 		if (!bar) return;
@@ -242,19 +265,32 @@ h1 { margin: 0; font-size: 16px; font-weight: 600; color: #fff; }
 	fetch(<?php echo wp_json_encode( $data ); ?>, { cache: 'no-store', credentials: 'omit' }).then(function (r) {
 		return r.json().then(function (j) { if (!r.ok) throw new Error(j && j.message || 'Error ' + r.status); return j; });
 	}).then(function (j) {
-		var ev = unfrag(j.events || []);
+		var LN = lanes(unfrag(j.events || [])), cur = 0, player = null;
+		var ev = LN[0];
 		if (ev.length < 2) return fail('This recording is empty.');
 		var P = window.rrwebPlayer, Cls = P && (P.default || P.Player || P);
 		if (typeof Cls !== 'function') return fail('The replay player could not load.');
 		var meta = ev.filter(function (e) { return e.type === 4 && e.data && e.data.width; })[0], rw = meta ? meta.data.width : 1280, rh = meta ? meta.data.height : 800;
-		function start() {
+		function use(i, t) { // the picture of tab i, at the moment t of the common clock
+			cur = i; ev = LN[i]; var m = ev.filter(function (e) { return e.type === 4 && e.data && e.data.width; })[0]; if (m) { rw = m.data.width; rh = m.data.height; }
+			start(t); tabs();
+		}
+		function tabs() { var b = document.getElementById('tabs'); b.hidden = LN.length < 2; b.textContent = 'Open at the same time: '; LN.forEach(function (l, i) { var x = document.createElement('button'); x.type = 'button'; x.textContent = 'Tab ' + (i + 1); if (i === cur) x.className = 'on'; x.addEventListener('click', function () { var now = 0; try { now = ev[0].timestamp + player.getReplayer().getCurrentTime(); } catch (y) {} use(i, now >= l[0].timestamp && now <= l[l.length - 1].timestamp ? now : l[0].timestamp + 1); }); b.appendChild(x); }); }
+		function jump(t) {
+			var inside = function (l) { return t >= l[0].timestamp - 1500 && t <= l[l.length - 1].timestamp + 1500; };
+			if (!inside(ev)) { var o = LN.map(inside).indexOf(true); if (o >= 0) return use(o, t); }
+			player.goto(Math.max(0, Math.min(player.getMetaData().totalTime - 50, t - ev[0].timestamp)), true);
+		}
+		document.querySelector('.pages').addEventListener('click', function (e) { var b = e.target.closest('[data-t]'); if (b && player) jump(+b.dataset.t); });
+		function start(at) {
 			var W = Math.min(stage.clientWidth || window.innerWidth - 12, 1280), maxH = Math.max(220, window.innerHeight - 190);
 			var H = Math.min(maxH, Math.round(W * rh / rw));
+			try { if (player) { player.pause(); player.getReplayer().destroy(); } } catch (x) {}
 			stage.innerHTML = '';
-			var player = new Cls({ target: stage, props: { events: ev, width: W, height: H, autoPlay: true, skipInactive: true, speedOption: [1, 2, 4, 8], showController: true, mouseTail: false, UNSAFE_replayCanvas: false } });
-			skip5(player, stage); scrub(player, stage);
+			player = new Cls({ target: stage, props: { events: ev, width: W, height: H, autoPlay: !at, skipInactive: true, speedOption: [1, 2, 4, 8], showController: true, mouseTail: false, UNSAFE_replayCanvas: false } });
+			skip5(player, stage); scrub(player, stage); if (at) setTimeout(function () { jump(at); }, 60);
 		}
-		start();
+		tabs(); start();
 	}).catch(function (e) { fail('Could not load the recording (' + (e.message || e) + ').'); });
 })();
 </script>
@@ -379,7 +415,7 @@ li.ev { color: #8a5300; } li.ev::before { border-color: #c58a00; }
 	echo '<li class="' . esc_attr( $p['k'] ) . '"><span class="tm">' . ( 'ref' === $p['k'] ? '' : esc_html( $d( $p['t'], 'g:i:s a' ) ) ) . '</span>' . esc_html( $pre ) . $a( $p['u'], $p['x'] ) . ( $p['d'] ? '<span class="dur">' . esc_html( $p['d'] ) . '</span>' : '' ) . ( $p['tt'] ? '<span class="ttl">' . esc_html( $p['tt'] ) . '</span>' : '' ) . '</li>';
 } ?></ol></section>
 <?php endforeach; ?>
-<p class="foot">One visitor’s log, shared from Chabad Stats. This is a copy made when the link was created.</p>
+<p class="foot">One visitor’s log, shared from Chabad Stats. Times are <?php echo esc_html( str_replace( '_', ' ', basename( cbv_tz()->getName() ) ) ); ?> time. This is a copy made when the link was created.</p>
 <?php endif; ?>
 </div></body></html>
 <?php
