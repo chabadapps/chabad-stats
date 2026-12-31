@@ -197,7 +197,7 @@ Whoever has this token controls your domain, so never put it in a file that visi
 
 ## On a free Oracle server
 
-A new Oracle Cloud server needs two things that other hosting usually has already. It also has no control panel. You don't need one, but if you want a screen for websites, databases and backups, install it first, on the empty server: [HestiaCP](https://hestiacp.com/) is free and runs on Oracle's Arm servers (also open port 8083 for it).
+A new Oracle Cloud server needs two things that other hosting usually has already. It also has no hosting panel, and you don't need one: Claude can set up the web server, PHP, the database and HTTPS directly.
 
 **1. Open it to visitors.** A new server is closed to the internet, except for signing in to it (SSH). So the app can be installed correctly and its address still doesn't open. There are two locks, and both have to be opened for ports 80 and 443:
 
