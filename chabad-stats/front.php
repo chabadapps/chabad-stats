@@ -64,6 +64,7 @@ function cbv_front() {
 }
 
 function cbv_front_app( $extra ) {
+	cbv_dev_touch();
 	$u = cbv_asset( '' );
 	?><!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -90,9 +91,11 @@ function cbv_front_app( $extra ) {
 <script>(function(){var s=document.getElementById('cbv-splash'),t0=Date.now();function done(){if(!s)return;var x=s;s=null;x.className='out';setTimeout(function(){x.remove();},300);}var iv=setInterval(function(){var h=document.querySelector('.cbv-head');if((h&&!/Loading/.test(h.textContent))||Date.now()-t0>10000){clearInterval(iv);done();}},80);})();</script>
 <div id="cbv-app" class="cbv"><div class="cbv-loading">Loading visitors…</div></div>
 <script>var CBV = <?php echo wp_json_encode( cbv_boot( $extra ) ); ?>;</script>
+<script src="<?php echo esc_url( $u . 'devices.js?ver=' . filemtime( CBV_DIR . '/devices.js' ) ); ?>"></script>
 <script src="<?php echo esc_url( $u . 'settings.js?ver=' . filemtime( CBV_DIR . '/settings.js' ) ); ?>"></script>
 <script src="<?php echo esc_url( $u . 'app.js?ver=' . filemtime( CBV_DIR . '/app.js' ) ); ?>"></script>
 <script src="<?php echo esc_url( $u . 'intel.js?ver=' . filemtime( CBV_DIR . '/intel.js' ) ); ?>"></script>
+<script src="<?php echo esc_url( $u . 'tour.js?ver=' . filemtime( CBV_DIR . '/tour.js' ) ); ?>"></script>
 </body></html>
 <?php
 	exit;

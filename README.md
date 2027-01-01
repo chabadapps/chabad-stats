@@ -40,6 +40,8 @@ This is version 4.0.
 - **Weekly email report**, alerts, and a phone app with notifications. Nothing is sent on Shabbos and Yom Tov, by the times of your place.
 - **Compare with the same time in the Jewish year**, so Chanukah is compared with Chanukah.
 - **Tracking Health** says when something stops being recorded.
+- **Signed-In Devices:** every phone and computer that opened the app, with a way to sign one out.
+- **A short tour** the first time the app opens.
 - **Light and dark**, favorites, saved filters, keyboard shortcuts and your own dashboards.
 - **AI Analysis**, optional and off by default: Claude puts a journey or a period into words, with your own key.
 

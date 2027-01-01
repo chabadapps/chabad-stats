@@ -229,7 +229,8 @@ add_action( 'rest_api_init', function () {
 		register_rest_route( 'cbv/v1', $r[0], array( 'methods' => $r[1], 'callback' => $r[2], 'permission_callback' => 'cbv_can' ) );
 } );
 function cbv_push_r_info( WP_REST_Request $q ) {
-	$id = (string) $q['id']; $s = cbv_push_subs();
+	$id = (string) $q['id']; $s = cbv_push_subs(); $m = cbv_dev_mark();
+	if ( '' !== $m && isset( $s[ $id ] ) && $m !== ( $s[ $id ]['ses'] ?? '' ) ) { $s[ $id ]['ses'] = $m; cbv_push_save( $s ); } // whose sign-in it is: signing that device out stops these (devices.php)
 	return array( 'ready' => cbv_push_ready(), 'key' => cbv_push_ready() ? cbv_vapid_pub() : '', 'on' => isset( $s[ $id ] ), 'k' => isset( $s[ $id ] ) ? (string) $s[ $id ]['secret'] : '', 'prefs' => cbv_push_prefs( $s[ $id ]['prefs'] ?? array( 'visits' => true, 'alerts' => true ) ), 'devices' => count( $s ) );
 }
 function cbv_push_r_sub( WP_REST_Request $q ) {
@@ -239,7 +240,7 @@ function cbv_push_r_sub( WP_REST_Request $q ) {
 	$subs = cbv_push_subs();
 	foreach ( $subs as $k => $s ) if ( $s['endpoint'] === $ep ) unset( $subs[ $k ] ); // the same device again
 	$id = substr( md5( $ep ), 0, 16 );
-	$subs[ $id ] = array( 'endpoint' => $ep, 'secret' => wp_generate_password( 32, false, false ), 'prefs' => cbv_push_prefs( $b['prefs'] ?? array( 'visits' => 1, 'alerts' => 1 ) ), 'ua' => substr( sanitize_text_field( $_SERVER['HTTP_USER_AGENT'] ?? '' ), 0, 160 ), 'created' => time(), 'last_ok' => 0 );
+	$subs[ $id ] = array( 'endpoint' => $ep, 'secret' => wp_generate_password( 32, false, false ), 'prefs' => cbv_push_prefs( $b['prefs'] ?? array( 'visits' => 1, 'alerts' => 1 ) ), 'ua' => substr( sanitize_text_field( $_SERVER['HTTP_USER_AGENT'] ?? '' ), 0, 160 ), 'created' => time(), 'last_ok' => 0, 'ses' => cbv_dev_mark() );
 	cbv_push_save( array_slice( $subs, -20, null, true ) );
 	return array( 'id' => $id, 'secret' => $subs[ $id ]['secret'] );
 }

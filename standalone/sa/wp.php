@@ -840,8 +840,9 @@ function wp_set_auth_cookie( $uid, $remember = false, $secure = '' ) {
 	$_COOKIE[ cbv_sa_auth_cookie_name() ] = $val;
 }
 function wp_clear_auth_cookie() {
+	if ( function_exists( 'cbv_dev_bye' ) ) cbv_dev_bye(); // devices.php: a copy of this cookie is no good either
 	setcookie( cbv_sa_auth_cookie_name(), '', array( 'expires' => time() - YEAR_IN_SECONDS, 'path' => '/', 'secure' => is_ssl(), 'httponly' => true, 'samesite' => 'Lax' ) );
-	unset( $_COOKIE[ cbv_sa_auth_cookie_name() ] );
+	unset( $_COOKIE[ cbv_sa_auth_cookie_name() ] ); $GLOBALS['cbv_sa_uid'] = null;
 }
 function wp_validate_auth_cookie( $cookie = '', $scheme = '' ) {
 	$c = '' !== $cookie ? $cookie : (string) ( $_COOKIE[ cbv_sa_auth_cookie_name() ] ?? '' );
@@ -850,7 +851,8 @@ function wp_validate_auth_cookie( $cookie = '', $scheme = '' ) {
 	$u = get_userdata( (int) $p[0] );
 	if ( ! $u ) return false;
 	$want = hash_hmac( 'sha256', $u->ID . '|' . $p[1] . '|' . $p[2], wp_salt( 'logged_in' ) . substr( $u->user_pass, 8, 4 ) );
-	return hash_equals( $want, $p[3] ) ? $u->ID : false;
+	$out = get_option( 'cbv_out', array() ); // signed out from another device (devices.php)
+	return hash_equals( $want, $p[3] ) && ! isset( ( (array) $out )[ hash( 'sha256', $p[2] ) ] ) ? $u->ID : false;
 }
 function cbv_sa_cookie_token() { $p = explode( '|', (string) ( $_COOKIE[ cbv_sa_auth_cookie_name() ] ?? '' ) ); return $p[2] ?? ''; }
 function wp_set_current_user( $id, $name = '' ) { $GLOBALS['cbv_sa_uid'] = (int) $id; return wp_get_current_user(); }

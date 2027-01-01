@@ -53,7 +53,6 @@ window.CBV_SETTINGS = function (s, H) {
 			var box = m.querySelector('#st-push'), KEY = 'cbv_push_id';
 			var id = ''; try { id = localStorage.getItem(KEY) || ''; } catch (e) {}
 			var can = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && !H.C.inAdmin;
-			function b64(k) { var p = (k + '===='.slice((k.length + 3) % 4 + 1)).replace(/-/g, '+').replace(/_/g, '/'), r = atob(p), a = new Uint8Array(r.length); for (var i = 0; i < r.length; i++) a[i] = r.charCodeAt(i); return a; }
 			function prefs() {
 				var f = (box.querySelector('#pn-f') || {}).value || 'now', o = { visits: f !== 'off', freq: f === 'off' ? 'now' : f, alerts: !!(box.querySelector('#pn-a') || {}).checked }, z = box.querySelector('#pn-z');
 				if (z) { o.after = z.checked; o.kinds = {}; o.off = []; Array.prototype.forEach.call(box.querySelectorAll('[data-pk]'), function (i) { o.kinds[i.dataset.pk] = i.checked; }); Array.prototype.forEach.call(box.querySelectorAll('[data-ps]'), function (i) { if (!i.checked) o.off.push(i.dataset.ps); }); }
@@ -79,13 +78,7 @@ window.CBV_SETTINGS = function (s, H) {
 				if (b.id === 'pn-on') {
 					b.disabled = true;
 					var pr = prefs(); if (!pr.visits && !pr.alerts) pr = { visits: true, freq: 'now', alerts: true };
-					Notification.requestPermission().then(function (perm) {
-						if (perm !== 'granted') throw new Error('Notifications are blocked for this site in the browser’s settings.');
-						return Promise.all([navigator.serviceWorker.ready, H.api('push?id=')]);
-					}).then(function (r) { return r[0].pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(r[1].key) }); })
-						.then(function (sub) { return H.api('push/subscribe', { method: 'POST', body: { sub: sub.toJSON(), prefs: pr } }); })
-						.then(function (j) { id = j.id; try { localStorage.setItem(KEY, id); } catch (x) {} return caches.open('cbv-push').then(function (c) { return c.put('/push-secret', new Response(j.secret)); }); })
-						.then(function () { H.toast('Notifications are on for this device'); return load(); })
+					window.CBV_PUSH_ON(H.api, pr).then(function (n) { id = n; H.toast('Notifications are on for this device'); return load(); })
 						.catch(function (x) { H.toast(x.message || 'Could not turn notifications on'); b.disabled = false; });
 				}
 				if (b.id === 'pn-off') {
@@ -121,6 +114,7 @@ window.CBV_SETTINGS = function (s, H) {
 		'<p style="margin:14px 0 4px;font-weight:600">Alert me about visitors from these networks</p><div id="st-isps">' + ispRows() + '</div>' +
 		'<div class="cbv-tools"><input class="cbv-in" id="st-inew" placeholder="Network name (e.g. a university) or AS number"><button class="cbv-btn" id="st-iadd">Add network</button></div></div></section>' +
 
+		(window.CBTOUR ? '<section class="cbv-card" style="margin-top:16px"><header><h3>Tour</h3></header><div class="inner"><button class="cbv-btn" type="button" data-cbtour>Take the tour again</button></div></section>' : '') +
 		'<section class="cbv-card" style="margin-top:16px"><header><h3>Notifications on this device</h3></header><div class="inner" id="st-push"><span class="mut">Checking…</span></div></section>' +
 
 		'<section class="cbv-card" style="margin-top:16px"><header><h3>Shabbos, Yom Tov and your place</h3></header><div class="inner cbv-form" id="st-place"><span class="mut">Reading…</span></div></section>' +
@@ -180,4 +174,14 @@ window.CBV_GOALS = function (s, H) {
 		'<p class="mut" style="margin-top:0">Recorded by themselves: <b>donation</b> (' + ((window.CBV || {}).alone ? 'when your donation system reports it to the server' : 'told by the server when the payment is complete') + '), <b>form</b> (after the form’s own confirmation), <b>download</b>, <b>outbound</b>. Or use “Page address contains”, e.g. <code>/thank-you</code>.</p>' +
 		'<div class="cbv-scroll"><table class="cbv-tbl nosort"><thead><tr><th>Name</th><th>Type</th><th>Match</th><th></th></tr></thead><tbody id="st-goals">' + goalRows() + '</tbody></table></div></div></section>' +
 		'<section class="cbv-card" style="margin-top:14px"><header><h3>What a goal is worth to you</h3></header><div class="inner"><p class="mut" style="margin-top:0">Optional. Donations always count with their own amount.</p><div id="gl-w"></div></div></section><p><button class="cbv-btn pri" id="gl-ok">Save goals</button></p></div>';
+};
+/* Turns notifications on for this device; gives back its id. Used by the switch in Settings and by the screen that asks (app.js, pushAsk). */
+window.CBV_PUSH_ON = function (api, prefs) {
+	function b64(k) { var p = (k + '===='.slice((k.length + 3) % 4 + 1)).replace(/-/g, '+').replace(/_/g, '/'), r = atob(p), a = new Uint8Array(r.length); for (var i = 0; i < r.length; i++) a[i] = r.charCodeAt(i); return a; }
+	return Notification.requestPermission().then(function (perm) {
+		if (perm !== 'granted') throw new Error('Notifications were not allowed. You can allow them in the browser’s settings.');
+		return Promise.all([navigator.serviceWorker.ready, api('push?id=')]);
+	}).then(function (r) { return r[0].pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(r[1].key) }); })
+		.then(function (sub) { return api('push/subscribe', { method: 'POST', body: { sub: sub.toJSON(), prefs: prefs } }); })
+		.then(function (j) { try { localStorage.setItem('cbv_push_id', j.id); } catch (x) {} return caches.open('cbv-push').then(function (c) { return c.put('/push-secret', new Response(j.secret)); }).then(function () { return j.id; }); });
 };

@@ -75,7 +75,9 @@ Can't add a subdomain? `yoursite.org/stats` works the same way.
 
 ## 7. Put it on your phone
 
-Open `stats.yoursite.org` (or `yoursite.org/stats`) and sign in with WordPress. **Android:** Chrome → ⋮ → Install app. **iPhone:** Safari → Share → Add to Home Screen. Then ☰ → Settings → Alerts, Reports & API → **Notifications on this device**.
+Open `stats.yoursite.org` (or `yoursite.org/stats`) and sign in with WordPress. **Android:** Chrome → ⋮ → Install app. **iPhone:** Safari → Share → Add to Home Screen. Then ☰ → Settings → Alerts, Reports & API → **Notifications on this device**. The app also asks by itself the first time.
+
+**Settings → Signed-In Devices** lists every phone and computer that opened Chabad Stats and can sign one out. A device that came in through WordPress is then signed out of WordPress too.
 
 ## 8. Emails
 

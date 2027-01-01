@@ -43,13 +43,13 @@ function cbv_uid_ok( $uid ) { return $uid && ( user_can( $uid, 'manage_options' 
 function cbv_team_sig() { return function_exists( 'cbm_pass_sig' ) && get_option( 'cbm_pass_hash' ) ? cbm_pass_sig() : ''; }
 /** Changes when the person's WordPress password changes, so old sessions end. */
 function cbv_uid_sig( $uid ) { $u = get_userdata( $uid ); return $u ? substr( hash_hmac( 'sha256', $u->user_pass, wp_salt( 'auth' ) ), 0, 16 ) : ''; }
-function cbv_session_start( $uid, $team ) {
+function cbv_session_start( $uid, $team, $wp = '' ) { // $wp: the WordPress sign-in it came in with
 	$all = array_filter( (array) get_option( 'cbv_sessions', array() ), function ( $x ) { return is_array( $x ) && $x['exp'] > time(); } );
 	uasort( $all, function ( $a, $b ) { return $b['exp'] - $a['exp']; } );
 	$all = array_slice( $all, 0, 49, true );
 	$tok = wp_generate_password( 40, false, false );
 	$exp = time() + CBV_SESSION_DAYS * DAY_IN_SECONDS;
-	$all[ hash( 'sha256', $tok ) ] = array( 'exp' => $exp, 'uid' => (int) $uid, 'team' => $uid ? cbv_uid_sig( $uid ) : (string) $team );
+	$all[ hash( 'sha256', $tok ) ] = array( 'exp' => $exp, 'uid' => (int) $uid, 'team' => $uid ? cbv_uid_sig( $uid ) : (string) $team, 'wp' => (string) $wp );
 	update_option( 'cbv_sessions', $all, false );
 	cbv_session_cookie( $tok, $exp );
 }
@@ -83,7 +83,7 @@ function cbv_keep_view() { $q = array(); foreach ( array( 'site', 'view', 'app' 
 /** yoursite/stats while the own address is in use: go there, signed in. */
 function cbv_handoff( $uid, $team = '' ) {
 	$k = wp_generate_password( 40, false, false );
-	set_transient( 'cbv_sso_' . hash( 'sha256', $k ), array( 'uid' => (int) $uid, 'team' => (string) $team ), MINUTE_IN_SECONDS );
+	set_transient( 'cbv_sso_' . hash( 'sha256', $k ), array( 'uid' => (int) $uid, 'team' => (string) $team, 'wp' => $uid && ! cbv_alone() ? hash( 'sha256', (string) wp_get_session_token() ) : '' ), MINUTE_IN_SECONDS );
 	wp_redirect( CBV_URL . '/?' . http_build_query( cbv_keep_view() + array( 'sso' => $k ) ), 302 );
 	exit;
 }
@@ -103,13 +103,13 @@ function cbv_app_host_page() {
 		$key = 'cbv_sso_' . hash( 'sha256', (string) wp_unslash( $_GET['sso'] ) );
 		$t   = get_transient( $key );
 		delete_transient( $key );
-		if ( is_array( $t ) && ( $t['uid'] ? cbv_uid_ok( $t['uid'] ) : ( '' !== $t['team'] && $t['team'] === cbv_team_sig() ) ) ) cbv_session_start( $t['uid'], $t['team'] );
+		if ( is_array( $t ) && ( $t['uid'] ? cbv_uid_ok( $t['uid'] ) : ( '' !== $t['team'] && $t['team'] === cbv_team_sig() ) ) ) cbv_session_start( $t['uid'], $t['team'], $t['wp'] ?? '' );
 		wp_redirect( CBV_URL . '/?' . http_build_query( cbv_keep_view() + array( 'in' => 1 ) ), 303 );
 		exit;
 	}
 	$s = cbv_session();
 	if ( isset( $_GET['signout'] ) ) {
-		if ( $s ) { $all = (array) get_option( 'cbv_sessions', array() ); unset( $all[ $s['hash'] ] ); update_option( 'cbv_sessions', $all, false ); }
+		if ( $s ) { cbv_dev_quiet( cbv_dev_mark() ); $all = (array) get_option( 'cbv_sessions', array() ); unset( $all[ $s['hash'] ] ); update_option( 'cbv_sessions', $all, false ); }
 		cbv_session_cookie( '', 1 );
 		cbv_app_host_note( 'You are signed out of Chabad Stats on this device.' );
 	}

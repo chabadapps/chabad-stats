@@ -664,7 +664,7 @@
 		{ v: 'bots', n: 'Bots', i: 'bot' },
 		{ g: 'Tracking Tools', i: 'tools', items: [['links', 'Tracking Links'], ['pixels', 'Tracking Pixels'], ['shared', 'Shared Reports']] },
 		{ v: 'labels', n: 'Visitor Labels', i: 'tag' },
-		{ g: 'Settings', i: 'gear', items: [['settings', 'Alerts, Reports & API'], ['display', 'Display & Shortcuts'], ['rules', 'Visit Classification'], ['health', 'Tracking Health'], ['ai', 'AI Analysis'], ['help', 'Help']] }
+		{ g: 'Settings', i: 'gear', items: [['settings', 'Alerts, Reports & API'], ['display', 'Display & Shortcuts'], ['rules', 'Visit Classification'], ['health', 'Tracking Health'], ['ai', 'AI Analysis']].concat(window.CBDEV ? [['devices', 'Signed-In Devices']] : [], [['help', 'Help']]) }
 	];
 	/* screens whose numbers follow the Human / All tracked / Automated switch */
 	var SCOPED = {}; ('summary activity realtime boards pages-top landing pages-entry pages-exit pages-titles content engagement terms speed issues tr-sources tr-referrers tr-search tr-social tr-ai ai-search tr-utm tr-keywords paid goals funnels okexits purposes journeys replays paths pageviews kwactivity camefrom downloads exits map compare page group').split(' ').forEach(function (k) { SCOPED[k] = 1; });
@@ -2546,6 +2546,10 @@
 	VIEWS.settings = function () {
 		return api('settings').then(function (s) { return window.CBV_SETTINGS ? window.CBV_SETTINGS(s, SH = { head: head, esc: esc, api: api, toast: toast, render: render, setHide: setHide, skipTxt: skipTxt, after: after, $: $, $$: $$, SITES: SITES, C: C, fdm: fdm, href: href }) : head('Settings', '') + '<div class="cbv-body-in">Settings are not available.</div>'; });
 	};
+	VIEWS.devices = function () {
+		after(function () { var b = $('[data-dev]', APP); if (b && window.CBDEV) window.CBDEV(b, { get: function () { return api('devices'); }, post: function (o) { return api('devices', { method: 'POST', body: o }); } }); });
+		return head('Signed-In Devices', 'Where Chabad Stats is open') + '<div class="cbv-body-in"><div class="cbv-panel pad" data-dev></div></div>';
+	};
 	VIEWS.help = function () {
 		var H = [['Projects', 'Page views per site today, yesterday, this month and in total.'],
 			['Human, All tracked, Automated', 'The switch at the top right says which visits a report counts. <b>Human</b> has visits with signs of a person: a confirmed form or gift, a visitor you named, a click on a phone, email or directions link, or a page in use for 5 seconds or more; short visits by people are in it too. <b>Automated</b> has likely programs and known bots. <b>All tracked</b> has everything, also the visits nobody can be sure about (Activity Reports → Unclassified Visits, each with its reason). Export, Copy and the numbers on the screen always count the same visits.'],
@@ -2715,6 +2719,24 @@
 		maybeHtml: maybeHtml, kept: kept, cfgIn: cfgIn, skipTxt: skipTxt, fdt: fdt, fds: fds, ftm: ftm, fdm: fdm, fday: fday, ago: ago, ymd: ymd, ymdAdd: ymdAdd, dayLabel: dayLabel, wdLabel: wdLabel, today: today, dur: dur, sdur: sdur, purl: purl, pkey: pkey, pageA: pageA, pageFmt: pageFmt, link: link, host: host, sitesOf: sitesOf, shortSite: shortSite, siteName: siteName, sys1: sys1, sys2: sys2, flag: flag, platform: platform, visitorCell: visitorCell, visitorsOf: visitorsOf, sureConv: sureConv, lenOf: lenOf, delta: delta, heatForce: heatForce, segBtns: segBtns, devOf: devOf, openReplay: openReplay, byId: byId, homeReset: function () { homeP = null; }, loadFull: loadFull, fullVisit: fullVisit, steps: steps, labelDialog: labelDialog, dropSaved: dropSaved, siteChip: siteChip, showChip: showChip,
 		pref: pref, setPref: setPref, theme: theme, favs: favs, favRail: favRail, recents: recents, chartjs: chartjs });
 	var started = false;
-	function start() { if (started) return; started = true; if (X.ready) X.ready(); render(); syncQuery(); cfgLoad(); segLoad().then(function () { if (SEGS.some(function (x) { return x.pin; })) { var c = $('.cbv-chips', APP); if (!c && SCOPED[st.view]) render(true); } }); }
+	/* first a screen that says why, then the browser's own question. Not now: again in a week, three times at most; the switch stays in Settings */
+	function pushAsk() {
+		if (window.CBTOUR_ON) { setTimeout(pushAsk, 1500); return; } // after the tour (tour.js)
+		if (C.inAdmin || !window.CBV_PUSH_ON || !('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window) || Notification.permission !== 'default') return;
+		var K = 'cbv_push_ask', a = null; try { if (localStorage.getItem('cbv_push_id')) return; a = JSON.parse(localStorage.getItem(K) || 'null'); } catch (e) { return; }
+		if (a && (a.n >= 3 || Date.now() - a.t < 7 * 864e5)) return;
+		if (document.visibilityState !== 'visible' || popEl || $('.cbv-dlg-bg') || $('.cbv-rp-bg') || $('#cbv-splash')) { setTimeout(pushAsk, $('#cbv-splash') ? 1500 : 30000); return; } // busy: a little later
+		api('push?id=').then(function (info) {
+			if (!info.ready || $('.cbv-dlg-bg')) return; var no = true;
+			dialog('<span class="np-i"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4a1.5 1.5 0 0 0-3 0v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/></svg></span><h3 id="cbv-nph">Know when someone visits your website</h3><p>Chabad Stats sends you a notification when a real person visits, while they are still on your website. Bots are left out. In Settings you can choose one summary an hour or a day instead.</p><p>Next, your browser asks. Press <b>Allow</b>.</p><button type="button" class="cbv-btn pri" data-np>Continue</button><button type="button" class="cbv-btn" data-close>Not now</button>', function (d, close) {
+				var bg = d.parentNode, y = d.querySelector('[data-np]'); d.classList.add('cbv-np'); d.setAttribute('aria-labelledby', 'cbv-nph'); y.focus();
+				var mo = new MutationObserver(function () { if (bg.isConnected) return; mo.disconnect(); if (no) try { localStorage.setItem(K, JSON.stringify({ t: Date.now(), n: ((a && a.n) || 0) + 1 })); } catch (e) {} }); mo.observe(document.body, { childList: true }); // closed in any way without turning it on
+				y.onclick = function () { y.disabled = true; window.CBV_PUSH_ON(api, { visits: true, freq: 'now', alerts: true }).then(function () { no = false; close(); toast('Notifications are on for this device'); }).catch(function (x) { close(); toast(x.message || 'Could not turn notifications on'); }); };
+			});
+		}).catch(function () {});
+	}
+	var started = false;
+	function start() { if (started) return; started = true; setTimeout(pushAsk, 1500); try { var pid = localStorage.getItem('cbv_push_id'); if (pid) api('push?id=' + encodeURIComponent(pid)).catch(function () {}); } catch (e) {} // whose notifications these are (devices.php)
+		 if (X.ready) X.ready(); render(); syncQuery(); cfgLoad(); segLoad().then(function () { if (SEGS.some(function (x) { return x.pin; })) { var c = $('.cbv-chips', APP); if (!c && SCOPED[st.view]) render(true); } }); }
 	if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else setTimeout(start, 0);
 })();

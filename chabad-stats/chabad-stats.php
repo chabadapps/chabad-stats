@@ -24,6 +24,7 @@
  *   measure.php  person or program, active time;  intel.php  purpose, outcome and steps of a visit;  memory.php  visitor memory and notes
  *   reports.php  issues, funnels, attention, content, speed, journeys, saved views;  ai.php  written explanations (optional, off)
  *   more.php     links, pixels, boards, Google Search Console;  share.php  shared replays and visitor logs
+ *   devices.php, devices.js  Settings → Signed-In Devices;  tour.js  the tour when the app is opened the first time
  *   push.php     notifications;  pwa.php  the installable app;  bots.php  bot counts;  geo.php  cities on the map
  *   app.js, intel.js, app.css, settings.js   the app itself
  */
@@ -149,7 +150,7 @@ add_action( 'init', function () {
 /* ---------- who may use the app ---------- */
 function cbv_can_wp() { return current_user_can( 'manage_options' ) || ( cbv_opt( 'editors' ) && current_user_can( 'edit_others_posts' ) ); }
 function cbv_can() {
-	if ( cbv_can_wp() || cbv_team_can() ) return true;
+	if ( cbv_can_wp() || cbv_team_can() ) { cbv_dev_touch(); return true; }
 	return function_exists( 'cbm_can' ) && cbm_can(); // Chabad Mail's team login, when that plugin is here too
 }
 
@@ -236,4 +237,4 @@ function cbv_boot( $extra ) {
 }
 function cbv_asset( $f ) { return plugin_dir_url( CBV_FILE ) . $f; }
 
-foreach ( array( 'own', 'store', 'data', 'api', 'who', 'geoip', 'geo', 'bots', 'settings', 'more', 'push', 'share', 'pwa', 'measure', 'intel', 'memory', 'reports', 'ai', 'front', 'setup' ) as $cbv_f ) require_once __DIR__ . "/$cbv_f.php";
+foreach ( array( 'own', 'store', 'data', 'api', 'who', 'geoip', 'geo', 'bots', 'settings', 'more', 'push', 'share', 'pwa', 'measure', 'intel', 'memory', 'reports', 'ai', 'front', 'devices', 'setup' ) as $cbv_f ) require_once __DIR__ . "/$cbv_f.php";
